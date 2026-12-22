@@ -1,6 +1,6 @@
 <script lang="ts">
   import Fenetre from './Fenetre.svelte';
-  import { keyLabel, keys } from '../settings';
+  import { keyLabel, keys, keysFpv } from '../settings';
   import { ui } from '../state.svelte';
 </script>
 
@@ -32,6 +32,14 @@
       <li><b>Rangs et éveils</b> : une compétence a trois rangs. Au troisième, choisissez l’un de ses deux éveils, qui changent sa façon d’agir. Vous emportez une technique, un ultime et trois passifs (un quatrième avec la Volonté), même pris dans des voies différentes. Un point se rend toujours gratuitement.</li>
       <li>En partie, les compétences se débloquent aux niveaux 1, 3 et 5 du héros : <span class="kbd">{keyLabel(keys.skill1)}</span> <span class="kbd">{keyLabel(keys.skill2)}</span> <span class="kbd">{keyLabel(keys.ult)}</span>.</li>
       <li><b>Faveurs</b> : aux niveaux 2, 4, 6 et 8, deux faveurs vous sont proposées près du portrait du héros. Prenez-en une d’un clic ou avec <span class="kbd">{keyLabel(keys.boon1)}</span> et <span class="kbd">{keyLabel(keys.boon2)}</span> ; elle dure jusqu’à la fin de la partie, et la bataille ne s’arrête pas pendant que vous choisissez.</li>
+    </ul>
+    <h3>Par les yeux du héros</h3>
+    <ul>
+      <li><span class="kbd">{keyLabel(keys.fpv)}</span> ou l’œil près de son portrait : vous descendez sur le terrain et menez le héros vous-même. <span class="kbd">{keyLabel(keysFpv.fwd)}</span> <span class="kbd">{keyLabel(keysFpv.left)}</span> <span class="kbd">{keyLabel(keysFpv.back)}</span> <span class="kbd">{keyLabel(keysFpv.right)}</span> pour marcher, la souris pour regarder, clic pour frapper ce que vous avez en face.</li>
+      <li>Une compétence ou un sort de zone se vise en gardant sa touche enfoncée : l’anneau au sol montre où il tombera, relâchez pour le lancer. Clic droit : le héros se rend seul au point regardé.</li>
+      <li>La boussole montre le château, la grotte et les ennemis proches ; une flèche rouge prévient quand l’un d’eux arrive dans votre dos.</li>
+      <li><span class="kbd">{keyLabel(keysFpv.map)}</span> remonte un instant à la carte pour bâtir ou améliorer une tour, puis vous ramène au héros. <span class="kbd">{keyLabel(keysFpv.fpv)}</span> quitte la vue pour de bon.</li>
+      <li>Au tactile, le pouce gauche fait marcher, le droit tourne la tête ; à l’arrêt, le héros frappe seul l’ennemi à portée. À la manette : <span class="kbd">Select</span> pour entrer et sortir, <span class="kbd">RT</span> pour frapper.</li>
     </ul>
     <h3>Sorts et vagues</h3>
     <ul>

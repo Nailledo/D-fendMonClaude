@@ -1,9 +1,9 @@
 <script lang="ts">
   import Ico from './Ico.svelte';
-  import { BOONS, ENEMIES, HEROES, HERO_IDS, ITEMS, MUTATIONS, PLAYER_COLORS, SPELLS, earlyCallBonus, previewWave, ADAPT_SHARE, ADAPT_WEAK, TRAITS, SKILL_UNLOCK, classLook, kitSkills, kitWake, wakeText } from '@dfend/shared';
+  import { BOONS, ENEMIES, Item, HEROES, HERO_IDS, ITEMS, MUTATIONS, PLAYER_COLORS, SPELLS, earlyCallBonus, previewWave, ADAPT_SHARE, ADAPT_WEAK, TRAITS, SKILL_UNLOCK, classLook, kitSkills, kitWake, wakeText } from '@dfend/shared';
   import { app } from '../app';
   import { dom } from '../game/GameClient';
-  import { keyLabel, keys } from '../settings';
+  import { PAD_BUTTONS, keyLabel, keys, keysFpv, type FpAction } from '../settings';
   import { heroName, ui } from '../state.svelte';
   import Chat from './Chat.svelte';
   import Dialog from './Dialog.svelte';
@@ -11,6 +11,7 @@
   import PauseMenu from './PauseMenu.svelte';
   import Radial from './Radial.svelte';
   import TowerPanel from './TowerPanel.svelte';
+  import VueHeros from './VueHeros.svelte';
   import { enemyCounters } from './enemyTraits';
   import { ICON, ITEM_ICON, LINE, TRAIT_COLOR, TRAIT_ICONS } from './icons';
   import ApercuVague from './ApercuVague.svelte';
@@ -21,6 +22,7 @@
   import { spellText } from '../meta';
 
   const h = $derived(ui.hud);
+  const SKILL_FP: FpAction[] = ['skill1', 'skill2', 'ult'];
   const hero = $derived(HEROES[HERO_IDS[h.hero.type]]);
   const hcls = $derived(classLook(h.hero.cls));
   const hskills = $derived(kitSkills(h.hero.cls, h.hero.kit));
@@ -77,9 +79,34 @@
     openWave = -1;
     g()?.callWave();
   }
+
+  // ---- vue du héros ----
+  /** touche affichée : celle de la carte, ou celle de la vue du héros sur l'appareil en main */
+  const touche = $derived.by(() => {
+    void ui.overlay;
+    const fpv = ui.fpv, pad = ui.fp.device === 'pad';
+    return (carte: string, vue: FpAction) => (!fpv ? keyLabel(carte) : pad ? PAD_BUTTONS[vue]?.[1] ?? '' : keyLabel(keysFpv[vue]));
+  });
+  /** bouton tenu du doigt dans la vue du héros : il montre où le sort tombera, agit quand on le lâche, et le doigt continue de tourner la tête */
+  function tenir(a: FpAction | 'hit') {
+    return {
+      onpointerdown: (e: PointerEvent) => {
+        if (!ui.fpv) return;
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        g()?.fps.hold(a, e);
+      },
+      onpointermove: (e: PointerEvent) => { if (ui.fpv) g()?.fps.pointerMove(e); },
+      onpointerup: (e: PointerEvent) => { if (ui.fpv) g()?.fps.drop(a, e); },
+      onpointercancel: (e: PointerEvent) => { if (ui.fpv) g()?.fps.drop(a, e); },
+      oncontextmenu: (e: Event) => { if (ui.fpv) e.preventDefault(); },
+    };
+  }
+  /** objets utilisables depuis la vue du héros : ceux qui se lancent */
+  const OBJET_FP: Record<number, FpAction> = { [Item.Givre]: 'item3', [Item.Bombe]: 'item4' };
 </script>
 
-<div class="hud" class:touch={ui.touch} class:bossOn={h.boss.on} class:fpv={ui.fpv}>
+<div class="hud" class:touch={ui.touch} class:bossOn={h.boss.on} class:fpv={ui.fpv} class:doigt={ui.fpv && ui.fp.device === 'touch'}>
+  {#if ui.fpv}<VueHeros />{/if}
   {#if h.lives <= 5 && h.lives > 0 && h.maxLives > 5}<div class="danger" aria-hidden="true"></div>{/if}
 
   <!-- ce qu'on regarde sans arrêt : vies et or, en haut à gauche -->
@@ -100,7 +127,7 @@
           onpointerenter={(e) => e.pointerType !== 'touch' && showPreview(-2, e.currentTarget)} onpointerleave={(e) => e.pointerType !== 'touch' && (openWave = -1)}
           onfocus={(e) => !ui.touch && showPreview(-2, e.currentTarget)} onblur={() => (openWave = -1)} onclick={(e) => waveTap(-2, e)}>
           {#if h.nextWave > 0}<span class="dans">{h.nextWave} s</span>{/if}<span>{h.nextWave > 0 && bonus > 0 ? '+' + bonus : 'Lancer'}</span>{#if h.nextWave > 0 && bonus > 0}<Ico k="coin" fb={ICON.coin} />{/if}
-          <span class="kbd">{keyLabel(keys.wave)}</span>
+          <span class="kbd">{touche(keys.wave, 'wave')}</span>
         </button>
       {/if}
     </div>
@@ -165,6 +192,7 @@
   </div>
 
   <div class="sys ui">
+    {#if ui.fpv && ui.touch}<button class="rond sombre" aria-label="Quitter la vue du héros" title="Quitter la vue du héros" onclick={() => g()?.toggleFirstPerson()}>{@html ICON.back}</button>{/if}
     <button class="rond sombre x2" class:or={me?.speed2} aria-pressed={!!me?.speed2} title="Vitesse ×2 ({keyLabel(keys.speed)}){multi ? ' : tous les joueurs doivent voter' : ''}" onclick={() => g()?.toggleSpeed()}>
       ×2{#if multi}<span class="votes">{h.players.filter((p) => p.speed2 && p.active).length}/{h.players.filter((p) => p.active).length}</span>{/if}
     </button>
@@ -221,7 +249,7 @@
             <button class="faveur" onclick={() => { offreOuverte = false; g()?.takeBoon(k as 0 | 1); }}>
               <i>{@html nodeIcon(f.icon)}</i>
               <span><b>{f.name}</b><small>{typo(f.desc)}</small></span>
-              {#if !ui.touch}<span class="kbd">{keyLabel(k ? keys.boon2 : keys.boon1)}</span>{/if}
+              {#if !ui.touch}<span class="kbd">{k ? touche(keys.boon2, 'boon2') : touche(keys.boon1, 'boon1')}</span>{/if}
             </button>
           {/each}
         </div>
@@ -241,7 +269,7 @@
       <span class="lvl">{h.hero.level}</span>
       {#if h.hero.dead}<span class="resp">{h.hero.respawn}</span>{/if}
     </button>
-    {#if !ui.touch}
+    {#if !ui.fpv}
       <button class="oeil rond sombre" aria-label="Voir par ses yeux" title="Voir par ses yeux ({keyLabel(keys.fpv)})" onclick={() => g()?.toggleFirstPerson()}>{@html ICON.eye}</button>
     {/if}
     <div class="skills">
@@ -250,14 +278,14 @@
         {@const locked = h.hero.level < unlock}
         {@const cd = h.hero.cds[i]}
         {@const ev = eveils[i]}
-        <button class="skill" class:ult={i === 2} class:eveil={!!ev} class:locked class:ready={!locked && cd <= 0 && !h.hero.dead} disabled={locked || h.hero.dead} onclick={() => g()?.heroSkill(i as 0 | 1 | 2)}
+        <button class="skill" class:ult={i === 2} class:eveil={!!ev} class:locked class:ready={!locked && cd <= 0 && !h.hero.dead} disabled={locked || h.hero.dead} onclick={() => ui.fpv || g()?.heroSkill(i as 0 | 1 | 2)} {...tenir(SKILL_FP[i])}
           title={typo(`${s.name} : ${s.desc}${ev ? ` ${ev.name} : ${wakeText(ev)}` : ''}${locked ? ` Niveau ${unlock} requis.` : ''}`)}>
           {#if locked}
             <Ico k="lock" fb={LINE.lock} /><span class="sn">niv. {unlock}</span>
           {:else}
             <span class="si"><Ico k={skillIcon(s).k} fb={skillIcon(s).fb} /></span>
             {#if cd > 0}<span class="cd" style="--p:{frac(cd, h.hero.cdMax[i])}">{cd}</span>{/if}
-            <span class="kbd">{keyLabel(i === 0 ? keys.skill1 : i === 1 ? keys.skill2 : keys.ult)}</span>
+            <span class="kbd">{touche(i === 0 ? keys.skill1 : i === 1 ? keys.skill2 : keys.ult, SKILL_FP[i])}</span>
           {/if}
         </button>
       {/each}
@@ -269,20 +297,21 @@
     {#each h.spellIds as id, i}
       {@const sp = SPELLS[id]}
       {@const st = spellText(id)}
-      <button class="spell" class:ready={h.spells[i] <= 0} aria-label={st.name} onclick={() => g()?.castSpell(i as 0 | 1)} title="{st.name} : {st.desc} (recharge {sp.cd} s)">
+      <button class="spell" class:ready={h.spells[i] <= 0} aria-label={st.name} onclick={() => ui.fpv || g()?.castSpell(i as 0 | 1)} {...tenir(i ? 'spell2' : 'spell1')} title="{st.name} : {st.desc} (recharge {sp.cd} s)">
         <Ico k={spellKey(id)} fb={spellFb(id)} />
         {#if h.spells[i] > 0}<span class="cd" style="--p:{frac(h.spells[i], sp.cd)}">{h.spells[i]}</span>{/if}
-        <span class="kbd">{keyLabel(i === 0 ? keys.spell1 : keys.spell2)}</span>
+        <span class="kbd">{i === 0 ? touche(keys.spell1, 'spell1') : touche(keys.spell2, 'spell2')}</span>
       </button>
     {/each}
     <!-- objets de la boutique emportés dans la partie (au tactile : rangée au-dessus des sorts) -->
     {#if h.items.some((n) => n > 0)}
       <div class="itemrow">
         {#each ITEMS as it, i}
-          {#if (h.items[i] ?? 0) > 0}
-            <button class="spell item" aria-label="{it.name} ({h.items[i]})" onclick={() => g()?.useItem(i)} title="{it.name} : {it.desc}">
+          {#if (h.items[i] ?? 0) > 0 && (!ui.fpv || OBJET_FP[i])}
+            <button class="spell item" aria-label="{it.name} ({h.items[i]})" onclick={() => ui.fpv || g()?.useItem(i)} {...OBJET_FP[i] ? tenir(OBJET_FP[i]) : {}} title="{it.name} : {it.desc}">
               {@html ITEM_ICON[i]}
               <span class="cnt">{h.items[i]}</span>
+              {#if ui.fpv}<span class="kbd">{touche('', OBJET_FP[i])}</span>{/if}
             </button>
           {/if}
         {/each}
@@ -290,6 +319,17 @@
     {/if}
   </div>
   </div>
+
+  <!-- vue du héros au doigt : l'attaque sous le pouce droit, les compétences en éventail autour -->
+  {#if ui.fpv && ui.fp.device === 'touch'}
+    <button class="frapper ui" class:pres={ui.fp.aim === 2} aria-label="Frapper" {...tenir('hit')}>{@html nodeIcon(hcls.weapon === 2 ? 'bow' : 'strike')}</button>
+  {/if}
+  <!-- retour prévu aux yeux du héros -->
+  {#if ui.fp.back === 'map'}
+    <button class="redescendre ui" onclick={() => g()?.glance()}>{@html ICON.eye}Reprendre la vue du héros{#if !ui.touch}<span class="kbd">{keyLabel(keysFpv.map)}</span>{/if}</button>
+  {:else if ui.fp.back === 'respawn' && h.hero.respawn > 0}
+    <p class="redescendre">{@html ICON.eye}Vous reprendrez sa vue dans {h.hero.respawn} s</p>
+  {/if}
 
   <!-- joueurs (multi) -->
   {#if multi}
@@ -346,10 +386,6 @@
     {:else}
       <div class="info panel fiche ui hint">Survolez un médaillon pour voir ce qu’il fait, cliquez pour bâtir.</div>
     {/if}
-  {/if}
-
-  {#if ui.fpv}
-    <div class="fpvhint">Vue du héros<span>&nbsp;: clic gauche maintenu : tourner la tête, clic droit : se déplacer, attaquer, {keyLabel(keys.fpv)} ou {keyLabel(keys.menu)} : revenir</span></div>
   {/if}
 
   <div class="dmg" bind:this={dmgLayer}>{#each Array(24) as _}<span class="dn"></span>{/each}</div>
@@ -595,12 +631,57 @@
   .etrait div { display: flex; flex-direction: column; gap: 1px; }
   .dmg { position: absolute; inset: 0; overflow: hidden; }
 
-  /* vue du héros : l'interface s'efface (la discussion reste en coopération) */
-  .hud.fpv > :not(.fpvhint):not(.chatwrap):not(.dmg):not(.debug) { display: none !important; }
-  .fpvhint { position: absolute; left: 50%; bottom: calc(18px + var(--sab)); transform: translateX(-50%); color: var(--ink); border: 0 solid transparent; border-image: var(--etiquette) 60 fill / 18px 22px / 7px 8px stretch; padding: 7px 18px; font-size: 14px; font-weight: 700; width: max-content; max-width: calc(100vw - 24px); animation: fpvIn 0.4s ease, fpvDim 1.5s ease 8s forwards; }
-  .fpvhint span { opacity: 0.75; }
-  @keyframes fpvIn { from { opacity: 0; transform: translate(-50%, 8px); } }
-  @keyframes fpvDim { to { opacity: 0.35; } }
+  /* =====================================================================
+     Vue du héros : ne reste que ce qui sert au combat, aux mêmes places que sur la carte, loin du viseur
+     ===================================================================== */
+  .fpv :is(.waveanchor, .radialAnchor, .info, .targeting, .adapt, .puces), .fpv :global(.tp) { display: none !important; }
+  .fpv:not(.doigt) .sys { display: none; }
+  .fpv button > .kbd { opacity: 1; }
+  .fpv .portrait, .fpv .thief { pointer-events: none; }
+  .fpv:not(.doigt) .vague { left: auto; right: calc(var(--b) + var(--sar)); transform: none; align-items: flex-end; }
+  .fpv:not(.doigt) .etat { top: 25%; }
+  .fpv .portrait { width: 76px; height: 76px; }
+  .fpv .ph { inset: 9px; }
+  .fpv .banner { top: 17%; }
+  .fpv .bt { font-size: clamp(30px, 4.2vw, 52px); }
+  .fpv .offre { position: fixed; left: calc(var(--b) + 4px + var(--sal)); top: 24%; bottom: auto; grid-template-columns: min(250px, 44vw); }
+  /* l'alerte au voleur garde sa place : les cartes de faveur descendent dessous */
+  .hud.fpv:has(.thief) .offre { margin-top: 62px; }
+  .fpv .bulle { left: 40px; }
+  .frapper { position: absolute; right: calc(18px + var(--sar)); bottom: calc(22px + var(--sab)); width: 80px; height: 80px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff3d0; background: url('/ui/sceau-rouge.webp') center / contain no-repeat; touch-action: none; filter: drop-shadow(0 4px 7px rgba(48, 26, 8, 0.5)); transition: transform 0.1s; }
+  .frapper :global(.icon) { width: 38px; height: 38px; margin: 0; filter: drop-shadow(0 1.5px 1px rgba(60, 10, 0, 0.7)); }
+  .frapper.pres { filter: drop-shadow(0 0 9px rgba(255, 210, 90, 0.95)) drop-shadow(0 4px 7px rgba(48, 26, 8, 0.5)); }
+  .frapper:active { transform: scale(0.93); }
+  /* éventail : distances au centre du sceau rouge, vers la gauche et vers le haut */
+  .hud.doigt :is(.bas, .heros, .skills, .spells, .itemrow) { position: static; }
+  .hud.doigt :is(.skill, .spell) { position: absolute; right: calc(58px + var(--dx) - var(--t) / 2 + var(--sar)); bottom: calc(62px + var(--dy) - var(--t) / 2 + var(--sab)); width: var(--t); height: var(--t); touch-action: none; }
+  .doigt .skill { --t: 52px; }
+  .doigt .skill:nth-child(1) { --dx: 90px; --dy: -18px; }
+  .doigt .skill:nth-child(2) { --dx: 74px; --dy: 54px; }
+  .doigt .skill:nth-child(3) { --dx: 8px; --dy: 91px; }
+  .doigt .spell { --t: 50px; }
+  .doigt .spell:nth-child(1) { --dx: 150px; --dy: 30px; }
+  .doigt .spell:nth-child(2) { --dx: 128px; --dy: 98px; }
+  .doigt .spell.item { --t: 44px; }
+  .doigt .spell.item:nth-child(1) { --dx: 70px; --dy: 120px; }
+  .doigt .spell.item:nth-child(2) { --dx: 12px; --dy: 152px; }
+  .doigt .portrait { position: absolute; left: calc(var(--b) + 6px + var(--sal)); top: calc(62px + var(--sat)); width: 58px; height: 58px; }
+  .doigt .etat { top: calc(134px + var(--sat)); }
+  .doigt .bulle { left: calc(var(--b) + 76px + var(--sal)); top: calc(104px + var(--sat)); bottom: auto; border-radius: 5px 18px 18px 18px; transform-origin: 0 0; }
+  .doigt .bulle::after { display: none; }
+  .doigt .sceau { position: absolute; left: calc(var(--b) + 8px + var(--sal)); top: calc(134px + var(--sat)); bottom: auto; }
+  .doigt .offre { top: calc(134px + var(--sat)); }
+  @media (max-width: 640px) {
+    .doigt .portrait { top: calc(58px + var(--sat)); width: 50px; height: 50px; }
+    .doigt .etat, .doigt .sceau, .doigt .offre { top: calc(162px + var(--sat)); }
+    .doigt .bulle { top: calc(162px + var(--sat)); left: auto; right: calc(var(--b) + 6px + var(--sar)); max-width: 48vw; border-radius: 18px 5px 18px 18px; transform-origin: 100% 0; }
+  }
+
+  /* retour prévu : après un coup d'œil à la carte, ou quand le héros se relève */
+  .redescendre { position: absolute; top: calc(var(--b) + 66px + var(--sat)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 18px 8px 14px; white-space: nowrap; font: inherit; font-weight: 800; color: var(--ink); background: none; border: 0 solid transparent; border-image: var(--etiquette) 60 fill / 18px 22px / 7px 8px stretch; }
+  button.redescendre { cursor: pointer; }
+  button.redescendre .kbd { opacity: 1; }
+  .redescendre :global(.icon) { width: 20px; height: 20px; margin: 0; }
   .debug { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); background: rgba(48, 26, 8, 0.85); color: var(--on-dark); padding: 3px 10px; border-radius: 99px; font-family: monospace; font-size: 12px; }
 
   /* =====================================================================
@@ -624,6 +705,9 @@
   .touch .portrait { width: 72px; height: 72px; }
   .touch .ph { inset: 9px; }
   .touch .lvl { width: 25px; height: 25px; font-size: 14px; }
+  .touch .oeil { left: 48px; bottom: 48px; width: 36px; height: 36px; }
+  .touch .oeil::before { content: ''; position: absolute; inset: -6px; }
+  .touch .redescendre { top: calc(62px + var(--sat)); }
   .touch .skills { gap: 9px; }
   .touch .skill { width: 50px; height: 50px; }
   .touch .skill.locked { width: 36px; height: 36px; }

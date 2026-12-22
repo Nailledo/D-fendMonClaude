@@ -36,7 +36,7 @@ pnpm start        # http://localhost:3000
 | `pnpm balance` | Rapport d’équilibrage : des bots jouent chaque niveau pour 1 à 4 joueurs |
 | `pnpm families` | Compare les familles de tours : un bot ne construit qu’une seule famille, en solo |
 | `pnpm tune` | Recalibre automatiquement les niveaux (long) |
-| `pnpm bench` | Benchmark de rendu sur une scène de stress (~400 ennemis) ; `-- --gpu` pour utiliser la carte graphique |
+| `pnpm bench` | Benchmark de rendu sur une scène de stress (~400 ennemis) ; `-- --gpu` pour utiliser la carte graphique, `-- --fp` pour la même scène vue par les yeux du héros |
 | `pnpm smoke` | Test de fumée multijoueur dans un vrai navigateur (2 joueurs, construction, une vague) |
 | `pnpm models:prompts` | Régénère `docs/modeles-3d.md` (liste des modèles à produire dans Higgsfield, prompts et réglages) |
 | `pnpm models:bake` | Cuit les GLB de `assets/models-src/` vers `packages/client/public/models/` (décimation, textures, animation) |
@@ -98,7 +98,26 @@ Raccourcis par défaut (disposition AZERTY, tous modifiables dans *Paramètres >
 | Améliorer / vendre / ralliement | `U` / `S` / `D` |
 | Appeler la vague / vitesse ×2 | `Espace` / `F` |
 | Discussion / signal | `Entrée` / `Alt` + clic |
+| Voir par les yeux du héros | `G` |
 | Pause, menu / debug | `Échap` / `F3` |
+
+### Vue à la première personne
+
+`G`, l’œil près du portrait ou *Select* sur une manette. Cette vue a son propre jeu de touches (*Réglages > Commandes > Par les yeux du héros*) :
+
+| Action | Clavier et souris | Manette | Tactile |
+|---|---|---|---|
+| Marcher | `Z` `Q` `S` `D` ou les flèches | stick gauche | pouce gauche |
+| Regarder | souris | stick droit | glisser à droite |
+| Frapper | clic gauche, tenu pour enchaîner | `RT` | sceau rouge, ou à l’arrêt devant l’ennemi |
+| Compétences / ultime | `A`, `E` / `R` | `X`, `Y` / `B` | autour du sceau rouge |
+| Sorts et objets | `1` à `4` | croix | autour du sceau rouge |
+| Envoyer le héros au point regardé | clic droit | | |
+| Se servir de ce qu’on regarde | `F` | `A` | toucher l’étiquette |
+| Coup d’œil à la carte, et retour | `Tab` | | |
+| Quitter la vue | `G` ou `Échap` | `Select` | flèche en haut |
+
+Un sort de zone se vise touche tenue et part quand on la relâche.
 
 Les touches sont enregistrées par position physique : elles restent au même endroit sur un clavier QWERTY.
 

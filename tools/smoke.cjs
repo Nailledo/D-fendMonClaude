@@ -13,7 +13,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:3000';
     const page = await (await browser.newContext({ viewport: { width: 1000, height: 640 } })).newPage();
     page.on('pageerror', (e) => errors.push(name + ': ' + e.message));
     // sans la fenêtre du premier lancement, qui recouvre le menu
-    await page.addInitScript(() => localStorage.setItem('dfend.skinChosen2', 'true'));
+    // et en qualité basse : deux pages en rendu logiciel se disputent le processeur, l'une d'elles finit par ne plus répondre
+    await page.addInitScript(() => { localStorage.setItem('dfend.skinChosen2', 'true'); localStorage.setItem('dfend.settings', JSON.stringify({ quality: 'bas', autoDetected: true, resScale: 0.5, shadows: false, antialias: false, lights: false, decorDensity: 0.45, fpsCap: 30 })); });
     await page.goto(URL);
     await page.waitForTimeout(1200);
     await page.click('text=À plusieurs');

@@ -130,8 +130,8 @@ export class Entities {
   hideHeroes = false;
   /** vue du héros : son propre corps n'est pas dessiné (la caméra est dans sa tête) */
   hideUnit = -1;
-  /** vue du héros : cap imposé au héros quand on tourne la tête (NaN : aucun, il suit sa marche et ses cibles) */
-  heroLook = { id: -1, yaw: NaN };
+  /** héros menés en première personne : le corps suit le regard du joueur, même en marchant de côté ou à reculons */
+  readonly lookOf = new Map<number, number>();
   /** hauteur du terrain (pour poser les marques au sol sur le relief) */
   heightAt: ((x: number, z: number) => number) | null = null;
   /** hauteur où poser les pieds : le chemin est creusé dans l'herbe */
@@ -195,16 +195,16 @@ export class Entities {
     // modèles importés (GLB cuits) quand ils existent, sinon art construit en code
     const pool = (key: string, fb: () => THREE.BufferGeometry, cap: number) => {
       const g = geoFor(key, fb);
-      return new InstPool(g.geo, cap, this.group, settings.shadows, g.map);
+      return this.lot(g.geo, cap, this.group, settings.shadows, g.map);
     };
     ENEMIES.forEach((d) => this.enemyPools.push(pool(K.enemy(d.id), () => enemyGeometry(d.id), d.boss ? 2 : 48)));
     for (let k = 0; k < 8; k++) this.soldierPools.push(pool(K.soldier(k), () => soldierGeometry(k), 24));
     const tm = model(K.soldier(7));
     const tg = turretGeometry(tm?.geo);
-    this.turretBase = new InstPool(tg.base, 8, this.group, settings.shadows, tm?.map ?? null);
-    this.turretHead = new InstPool(tg.head, 8, this.group, settings.shadows, tm?.map ?? null);
-    this.sacks = new InstPool(lootSackGeometry(), 8, this.group, settings.shadows);
-    this.stars = new InstPool(stunStarsGeometry(), 64, this.group, false);
+    this.turretBase = this.lot(tg.base, 8, this.group, settings.shadows, tm?.map ?? null);
+    this.turretHead = this.lot(tg.head, 8, this.group, settings.shadows, tm?.map ?? null);
+    this.sacks = this.lot(lootSackGeometry(), 8, this.group, settings.shadows);
+    this.stars = this.lot(stunStarsGeometry(), 64, this.group, false);
     this.eTop = this.enemyPools.map((p) => p.top());
     // bouches des canons (modèle importé découpé), sinon avant de la tête à mi-hauteur
     const tmach = tm ? machineOf(tm.geo) : null;
@@ -216,7 +216,7 @@ export class Entities {
     }
     const rock = new GB(17);
     rock.rock(1, 0x8a8178, 0, 0, 0, 1, 0.85, 1);
-    this.rocks = new InstPool(rock.build(), 16, this.group, settings.shadows);
+    this.rocks = this.lot(rock.build(), 16, this.group, settings.shadows);
     for (const h of HERO_IDS) {
       this.heroPools.push(pool(K.hero(h), () => heroGeometry(h), 4));
       // modèle importé : on lui met son arme en main et son animation de combat
@@ -242,10 +242,18 @@ export class Entities {
   }
   private tmpW = { x: 0, y: 0, z: 0 };
 
+  /** Lot refait à chaque image : personnages, armes, tours. */
+  private lot(geo: THREE.BufferGeometry, cap: number, parent: THREE.Object3D, shadow = true, map: THREE.Texture | null = null) {
+    const p = new InstPool(geo, cap, parent, shadow, map);
+    p.cull = true;
+    return p;
+  }
+
   private towerPool(map: Map<number, InstPool>, key: number, geo: THREE.BufferGeometry, tex: THREE.Texture | null = null) {
     let p = map.get(key);
     if (!p) {
-      p = new InstPool(geo, 8, this.group, settings.shadows, tex);
+      p = this.lot(geo, 8, this.group, settings.shadows, tex);
+      p.fine = 0.6;
       map.set(key, p);
     }
     return p;
@@ -352,7 +360,7 @@ export class Entities {
     if (p === undefined) {
       const geo = this.heroArmed[ht] ? this.heroGeo[ht] : null;
       const wg = geo ? heroWeapon(HERO_IDS[ht], geo, kind) : null;
-      p = wg ? new InstPool(wg, 4, this.group, settings.shadows) : null;
+      p = wg ? this.lot(wg, 4, this.group, settings.shadows) : null;
       this.weaponPools.set(key, p);
     }
     return p;
@@ -542,7 +550,7 @@ export class Entities {
         const o = j * 4;
         pool.setTint(j, 0.45, 0.58, 0.36, -Math.max(0.01, Math.abs(pool.tintAlpha(o))));
       }
-      if (!burrowed && (f.eHp[i] < 0.999 || def.boss)) this.hpBar(f.eX[i], y + def.size * 1.45 + 0.35, f.eZ[i], f.eHp[i], def.boss ? 2.2 : 0.9);
+      if (!burrowed && (f.eHp[i] < 0.999 || def.boss)) this.hpBar(f.eX[i], y + def.size * 1.45 + (this.hideUnit >= 0 ? 0.12 : 0.35), f.eZ[i], f.eHp[i], def.boss ? 2.2 : 0.9);
     }
 
     // ------------------------------------------------ unités et héros
@@ -585,19 +593,15 @@ export class Entities {
         if (ax * ax + az * az > 0.01) yawT = Math.atan2(ax, az);
         turn = Math.min(1, dt * 16);
       } else if (walking) yawT = Math.atan2(f.uDx[i], f.uDz[i]);
-      // vue du héros : tourner la tête fait pivoter le héros sur place ; marcher ou se battre lui rend son cap
-      const hl = this.heroLook;
-      if (id === hl.id && !Number.isNaN(hl.yaw)) {
-        if (walking || ti >= 0) hl.yaw = NaN;
-        else if (time >= this.aimUntil[id]) { yawT = hl.yaw; turn = Math.min(1, dt * 18); }
-      }
+      const look = this.lookOf.get(id);
+      if (look !== undefined) { yawT = look; turn = Math.min(1, dt * 14); }
       const prevYaw = this.uYaw[id];
       this.uYaw[id] = lerpAngle(this.uYaw[id], yawT, turn);
       let dyw = this.uYaw[id] - prevYaw;
       if (dyw > Math.PI) dyw -= Math.PI * 2; else if (dyw < -Math.PI) dyw += Math.PI * 2;
       const rollT = Math.max(-0.18, Math.min(0.18, (-dyw / Math.max(dt, 1e-3)) * 0.08));
       this.uRoll[id] += (rollT - this.uRoll[id]) * Math.min(1, dt * 6);
-      // vue du héros : son corps n'est pas dessiné (la caméra est dans sa tête), mais son arme reste en main à l'écran
+      // vue du héros : ni son corps ni son arme ne sont dessinés ici (la caméra est dans sa tête, voir Hands)
       const self = id === this.hideUnit;
       const moving = walking;
       const uv = this.uGround.measure(id, f.uX[i], f.uZ[i], dt, this.frameNo, 12);
@@ -659,8 +663,7 @@ export class Entities {
         if (sl >= 0 && sl < 1) hop = sl < 0.6 ? Math.sin((sl / 0.6) * Math.PI * 0.5) * 0.7 : 0.7 * (1 - ((sl - 0.6) / 0.4) ** 2);
         if (hop > 0 && style) cast = 1 + Math.min(0.999, Math.max(0.001, sl));
       }
-      for (const p of weapon ? [pool, weapon] : [pool]) {
-        if (self && p === pool) continue;
+      for (const p of self ? [] : weapon ? [pool, weapon] : [pool]) {
         const j = p.push(f.uX[i], g + hop, f.uZ[i], this.uYaw[id] + yawX, scale, id * 0.71, this.uPhase[id], flash, mode);
         p.setTeam(j, team);
         if (skin) p.setSkin(j, skin);

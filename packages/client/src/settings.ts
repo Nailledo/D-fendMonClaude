@@ -23,6 +23,13 @@ export interface Settings {
   showKeys: boolean;
   /** baisse temporairement la résolution quand les images par seconde chutent */
   dynRes: boolean;
+  /** première personne : sensibilité du regard (×1), axe vertical inversé, champ de vision (degrés), attaque sans clic */
+  fpSens: number;
+  fpInvertY: boolean;
+  fpFov: number;
+  fpAuto: boolean;
+  /** la consigne du premier passage en première personne a été vue */
+  fpSeen: boolean;
   autoDetected: boolean;
 }
 
@@ -51,7 +58,8 @@ export const QUALITY_PRESETS: Record<Quality, Pick<Settings, 'resScale' | 'shado
 const DEFAULTS: Settings = {
   quality: 'moyen', ...QUALITY_PRESETS.moyen, fpsCap: 0,
   volMaster: 0.8, volMusic: 0.5, volSfx: 0.8, edgeScroll: false, damageNumbers: false,
-  textScale: 1, colorblind: false, reduceShake: false, showKeys: false, dynRes: true, autoDetected: false,
+  textScale: 1, colorblind: false, reduceShake: false, showKeys: false, dynRes: true,
+  fpSens: 1, fpInvertY: false, fpFov: 74, fpAuto: false, fpSeen: false, autoDetected: false,
 };
 
 export const settings: Settings = load('settings', DEFAULTS);
@@ -141,6 +149,43 @@ export function resetKeys() {
   Object.assign(keys, DEFAULT_KEYS);
   saveKeys();
 }
+
+/** Commandes de la vue à la première personne : un jeu de touches à part, la carte garde le sien. */
+export type FpAction =
+  | 'fwd' | 'back' | 'left' | 'right' | 'skill1' | 'skill2' | 'ult' | 'spell1' | 'spell2' | 'item3' | 'item4'
+  | 'use' | 'boon1' | 'boon2' | 'wave' | 'speed' | 'map' | 'fpv' | 'chat';
+
+export const FP_LABELS: Record<FpAction, string> = {
+  fwd: 'Avancer', back: 'Reculer', left: 'Pas à gauche', right: 'Pas à droite',
+  skill1: 'Compétence 1', skill2: 'Compétence 2', ult: 'Ultime', spell1: 'Sort général 1', spell2: 'Sort général 2',
+  item3: 'Fiole de givre', item4: 'Bombe du nain', use: 'Se servir de ce qu’on regarde',
+  boon1: 'Faveur de gauche', boon2: 'Faveur de droite', wave: 'Appeler la vague', speed: 'Vitesse ×2',
+  map: 'Coup d’œil à la carte', fpv: 'Quitter la vue du héros', chat: 'Discussion',
+};
+
+/** Positions physiques : ZQSD sur un clavier AZERTY, WASD sur un QWERTY. */
+export const DEFAULT_KEYS_FPV: Record<FpAction, string> = {
+  fwd: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', skill1: 'KeyQ', skill2: 'KeyE', ult: 'KeyR',
+  spell1: 'Digit1', spell2: 'Digit2', item3: 'Digit3', item4: 'Digit4', use: 'KeyF', boon1: 'KeyZ', boon2: 'KeyX',
+  wave: 'Enter', speed: 'KeyC', map: 'Tab', fpv: 'KeyG', chat: 'KeyT',
+};
+
+export const keysFpv: Record<FpAction, string> = load('keysFpv', DEFAULT_KEYS_FPV);
+
+export function saveKeysFpv() {
+  save('keysFpv', keysFpv);
+}
+
+export function resetKeysFpv() {
+  Object.assign(keysFpv, DEFAULT_KEYS_FPV);
+  saveKeysFpv();
+}
+
+/** Boutons d'une manette (disposition standard) et leur nom, quand le joueur s'en sert en première personne. */
+export const PAD_BUTTONS: Partial<Record<FpAction | 'hit', [number, string]>> = {
+  hit: [7, 'RT'], skill1: [2, 'X'], skill2: [3, 'Y'], ult: [1, 'B'], use: [0, 'A'], boon1: [4, 'LB'], boon2: [5, 'RB'],
+  spell1: [12, '▲'], spell2: [15, '▶'], item3: [13, '▼'], item4: [14, '◀'], fpv: [8, 'Select'], wave: [9, 'Start'],
+};
 
 const AZERTY: Record<string, string> = {
   KeyQ: 'A', KeyW: 'Z', KeyA: 'Q', KeyZ: 'W', KeyM: ',', Semicolon: 'M',

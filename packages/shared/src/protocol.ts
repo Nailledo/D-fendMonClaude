@@ -150,6 +150,8 @@ export const EF_FLYING = 1, EF_BURROWED = 2, EF_FIGHTING = 4, EF_SLOWED = 8, EF_
 export const UF_DEAD = 1, UF_FIGHTING = 2, UF_BUFF = 4, UF_SHIELD = 8, UF_MOVING = 16;
 /** le héros poursuit une cible imposée par son joueur (son id est alors dans la cible de l'unité) */
 export const UF_FOCUS = 32;
+/** héros mené en première personne : son cap est celui du regard (hLook) */
+export const UF_DRIVEN = 64;
 export const PF_ACTIVE = 1, PF_CONNECTED = 2, PF_SPEED2 = 4;
 /** propriétés d'un ennemi (bits 1, 2, 4 = Trait) ; 8 = camouflé repéré ; 16 = se régénère en ce moment ; 32 = marqué */
 export const ET_REVEALED = 8, ET_REGROWING = 16, ET_MARKED = 32;
@@ -245,7 +247,7 @@ export function encodeSnapshot(sim: Sim, events: number[][]): ArrayBuffer {
     w.pos(u.x);
     w.pos(u.z);
     w.frac(u.maxHp > 0 ? u.hp / u.maxHp : 0);
-    w.u8((u.dead ? UF_DEAD : 0) | (u.fighting ? UF_FIGHTING : 0) | (u.buffT > 0 ? UF_BUFF : 0) | (u.shield > 0 ? UF_SHIELD : 0) | (u.moving ? UF_MOVING : 0) | (u.focus ? UF_FOCUS : 0));
+    w.u8((u.dead ? UF_DEAD : 0) | (u.fighting ? UF_FIGHTING : 0) | (u.buffT > 0 ? UF_BUFF : 0) | (u.shield > 0 ? UF_SHIELD : 0) | (u.moving ? UF_MOVING : 0) | (u.focus ? UF_FOCUS : 0) | (u.hero?.drive.on ? UF_DRIVEN : 0));
     const tg = u.focus ?? u.target;
     w.id(tg && !tg.dead ? tg.id : 0xffff);
   }
@@ -269,6 +271,13 @@ export function encodeSnapshot(sim: Sim, events: number[][]): ArrayBuffer {
     w.u16(h.u.respawnT);
     w.id(h.u.id);
     w.u16(h.u.maxHp);
+    // première personne : regard, vitesse de marche, portée, dernier ordre reçu, coups portés et ticks entre deux coups
+    w.u8(h.drive.look);
+    w.u16(Math.round(h.u.speed * 1000));
+    w.u8(Math.round(h.u.range * 10));
+    w.u8(h.drive.seq);
+    w.u8(h.hits & 255);
+    w.u8(h.rhythm);
   }
   // événements
   w.u16(events.length);
@@ -373,6 +382,13 @@ export class Snapshot {
   /** faveurs prises (un bit par index de BOONS) et paire proposée (quartets, 0 : aucune) */
   hBoons = new Uint16Array(4);
   hOffer = new Uint8Array(4);
+  /** première personne : cap du regard (8 bits), vitesse de marche, portée de tir (0 : mêlée), dernier ordre `hdir` reçu */
+  hLook = new Uint8Array(4);
+  hSpeed = new Float32Array(4);
+  hRange = new Float32Array(4);
+  hSeq = new Uint8Array(4);
+  hHits = new Uint8Array(4);
+  hRhythm = new Uint8Array(4);
   hLevel = new Uint8Array(4);
   hXp = new Float32Array(4);
   hCd = new Uint16Array(12);
@@ -451,6 +467,7 @@ export class Snapshot {
       this.hOwner[i] = r.u8(); this.hType[i] = r.u8(); this.hCls[i] = r.u8() - 1; this.hKit[i] = r.u16(); this.hBoons[i] = r.u16(); this.hOffer[i] = r.u8(); this.hLevel[i] = r.u8(); this.hXp[i] = r.frac();
       this.hCd[i * 3] = r.u16(); this.hCd[i * 3 + 1] = r.u16(); this.hCd[i * 3 + 2] = r.u16();
       this.hRespawn[i] = r.u16(); this.hUnit[i] = r.u16(); this.hMaxHp[i] = r.u16();
+      this.hLook[i] = r.u8(); this.hSpeed[i] = r.u16() / 1000; this.hRange[i] = r.u8() / 10; this.hSeq[i] = r.u8(); this.hHits[i] = r.u8(); this.hRhythm[i] = r.u8();
     }
     const nev = r.u16();
     const evs: number[][] = [];

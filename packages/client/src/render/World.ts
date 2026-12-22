@@ -254,10 +254,7 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   // sortie vers la caméra (bas de l'écran) : château bas, pour ne pas masquer la carte
   const castle = new Castle(group, def.biome, castleAt.x, castleAt.z, castleAt.dx, castleAt.dz, castleAt.dz > 0.5 && !opts.surround, opts.surround);
   // galerie construite en code (taillée pour la colline du terrain), ouverture tournée vers la carte
-  const spawnPool = new InstPool(model(K.spawn(def.biome))?.geo ?? spawnGeometry(def.biome), entries.length, group, settings.shadows);
-  spawnPool.begin();
-  for (const e of entries) spawnPool.push(e.x, 0, e.z, Math.atan2(-e.ox, -e.oz), 1);
-  spawnPool.end();
+  staticInstances(model(K.spawn(def.biome))?.geo ?? spawnGeometry(def.biome), entries.map((e) => ({ x: e.x, y: 0, z: e.z, yaw: Math.atan2(-e.ox, -e.oz), s: 1 })), group, settings.shadows, null, 2.8);
 
   // ------------------------------------------------ emplacements
   const slotPool = new InstPool((model(K.slot(false, def.biome)) ?? model(K.slot(false)))?.geo ?? slotGeometry(false), map.slots.length, group, false);

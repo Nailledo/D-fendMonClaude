@@ -12,17 +12,9 @@ const PITCH_NEAR = 0.8; // ~46°
 const BASE_FOV = 38;
 
 /**
- * Vue du héros : champ plus large, plans proche et lointain resserrés, brouillard qui fond les collines au loin.
- * Regard un peu baissé et yeux en retrait de la tête : on voit ses mains, son arme et les petits ennemis à ses pieds.
+ * Vue du héros : plans proche et lointain resserrés, brouillard qui fond les collines au loin.
  */
-const FP = { fov: 74, near: 0.08, far: 170, fogNear: 22, fogFar: 85, pitch: -0.27, back: 0.32, blendTime: 0.7, turn: 3.5 };
-
-const lerpAngle = (a: number, b: number, t: number) => {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return a + d * t;
-};
+const FP = { near: 0.08, far: 170, fogNear: 22, fogFar: 85, blendTime: 0.7 };
 
 /**
  * Caméra de jeu : cible au sol (x, z), distance, cap (yaw).
@@ -111,7 +103,7 @@ export class Renderer {
   /** Pixels (réels) par unité de monde au centre de la vue : sert au choix des niveaux de détail. */
   pixelsPerUnit() {
     // vue du héros : tout se joue de près, les modèles gardent leur meilleur niveau de détail
-    if (this.fp.blend > 0.5) return (this.height * this.gl.getPixelRatio()) / (2 * 6 * Math.tan((FP.fov * Math.PI) / 360));
+    if (this.fp.blend > 0.5) return (this.height * this.gl.getPixelRatio()) / (2 * 6 * Math.tan((settings.fpFov * Math.PI) / 360));
     this.ndc.set(0, 0);
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hit = this.raycaster.ray.intersectPlane(this.ground, this.v);
@@ -404,7 +396,9 @@ export class Renderer {
   }
 
   /** Vue du héros : 0 = vue d'ensemble, 1 = dans les yeux du héros (transition lissée entre les deux). */
-  readonly fp = { blend: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: FP.pitch, free: false };
+  readonly fp = { blend: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, fov: 74 };
+  private qr = new THREE.Quaternion();
+  private zAxis = new THREE.Vector3(0, 0, 1);
   /** ciel, nuages et montagnes (vue du héros seulement : de haut, on ne voit jamais l'horizon) */
   private sky: FirstPersonSky | null = null;
   private skyTop = new THREE.Color();
@@ -417,33 +411,28 @@ export class Renderer {
   private m4 = new THREE.Matrix4();
 
   /**
-   * Vue du héros, appelée après `update` (qui a posé la caméra de la vue d'ensemble) : `eye` = yeux et cap
-   * du héros, ou null pour revenir à la vue d'ensemble. La caméra glisse de l'une à l'autre ; le cap suit
-   * celui du héros avec retard, pour que ses volte-face en combat ne secouent pas l'image.
+   * Vue du héros, appelée après `update` (qui a posé la caméra de la vue d'ensemble) : `eye` = pose des yeux
+   * (voir FirstPerson.camera), ou null pour revenir à la vue d'ensemble. La caméra glisse de l'une à l'autre.
    */
-  firstPerson(dt: number, eye: { x: number; y: number; z: number; yaw: number } | null) {
+  firstPerson(dt: number, eye: { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; fov: number } | null) {
     const f = this.fp, cam = this.camera;
     if (!eye && f.blend === 0) return;
-    if (eye) {
-      // entrée : regard dans l'axe du héros ; ensuite il le suit, sauf pendant un regard libre
-      if (f.blend === 0) { f.yaw = eye.yaw; f.pitch = FP.pitch; f.free = false; }
-      else if (!f.free) f.yaw = lerpAngle(f.yaw, eye.yaw, 1 - Math.exp(-dt * FP.turn));
-      f.x = eye.x; f.y = eye.y; f.z = eye.z;
-    }
+    if (eye) { f.x = eye.x; f.y = eye.y; f.z = eye.z; f.yaw = eye.yaw; f.pitch = eye.pitch; f.roll = eye.roll; f.fov = eye.fov; }
     f.blend = Math.max(0, Math.min(1, f.blend + (eye ? dt : -dt) / FP.blendTime));
     const e = f.blend * f.blend * (3 - 2 * f.blend);
     // pose de la vue d'ensemble (posée par update) → yeux du héros
     this.pa.copy(cam.position);
     this.qa.copy(cam.quaternion);
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
-    this.eyeV.set(f.x - fx * FP.back, f.y, f.z - fz * FP.back);
+    this.eyeV.set(f.x, f.y, f.z);
     const cp = Math.cos(f.pitch);
     this.lookV.set(this.eyeV.x + fx * cp, f.y + Math.sin(f.pitch), this.eyeV.z + fz * cp);
     this.m4.lookAt(this.eyeV, this.lookV, cam.up);
     this.qb.setFromRotationMatrix(this.m4);
+    if (f.roll) this.qb.multiply(this.qr.setFromAxisAngle(this.zAxis, f.roll));
     cam.position.lerpVectors(this.pa, this.eyeV, e);
     cam.quaternion.slerpQuaternions(this.qa, this.qb, e);
-    cam.fov = BASE_FOV + (FP.fov - BASE_FOV) * e;
+    cam.fov = BASE_FOV + (f.fov - BASE_FOV) * e;
     cam.near = 1 + (FP.near - 1) * e;
     cam.far = 260 + (FP.far - 260) * e;
     cam.updateProjectionMatrix();
@@ -457,23 +446,6 @@ export class Renderer {
     if (fog) this.skyLow.copy(fog.color);
     if (this.scene.background instanceof THREE.Color) this.skyTop.copy(this.scene.background);
     this.skyView().update(e, cam.position, this.skyTop, this.skyLow, this.hemi.groundColor, this.sun, this.wx.night, this.wx.rain);
-  }
-
-  /**
-   * Tourner la tête (glisser au clic gauche) de (dx, dy) pixels : le cap suit directement la souris (le jeu
-   * fait pivoter le héros avec lui) et l'inclinaison reste propre à la caméra. Le cap n'est plus lissé
-   * jusqu'à `fpFollow` (le héros se remet à marcher ou à se battre).
-   */
-  fpLook(dx: number, dy: number) {
-    const f = this.fp, k = 0.0045;
-    f.free = true;
-    f.yaw -= dx * k;
-    f.pitch = Math.max(-1.15, Math.min(0.55, f.pitch - dy * k));
-  }
-
-  /** Le regard suit de nouveau le cap du héros (l'inclinaison choisie est gardée). */
-  fpFollow() {
-    this.fp.free = false;
   }
 
   /** Fin de partie pendant la vue du héros : caméra rendue telle quelle à la vue d'ensemble. */

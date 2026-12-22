@@ -25,6 +25,10 @@ réécrit à la fin. Variables utiles pour les planches : `VUES="25,25;-30,50"` 
 
 Clés `castle:*:loin` : châteaux allégés pour les qualités basse et moyenne (murs lissés, toits pleins).
 
+Clés `hands:*` (`models/mains.py`) : ce que le héros voit de lui en première personne. `hands:<arme>:poing`, `:libre` et `:bras`
+pour les sept armes, `hands:arc`, `hands:fleche` et `hands:bouclier`. Les poses et les gestes sont dans `Hands.ts` ; une main se
+modèle comme la droite, le jeu en tire le reflet.
+
 ## Images de l'interface
 
 Elles vont dans `packages/client/public/ui/` et sont commitées, comme les modèles.

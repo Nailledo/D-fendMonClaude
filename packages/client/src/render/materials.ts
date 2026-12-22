@@ -397,6 +397,16 @@ if (iPose.x > 0.0 && iPose.w != 0.0) vColor.rgb += vec3(0.35, 0.3, 0.15) * sin(3
 `;
 
 /**
+ * Première personne : un arbre, une tour ou un ennemi collé aux yeux s'efface en trame au lieu de boucher la vue.
+ * Les mains, dessinées tout devant (profondeur sous 0,04, voir Hands), ne sont pas concernées.
+ */
+const NEAR_FADE = /* glsl */ `
+if (gl_FragCoord.z > 0.041) {
+  float nearD = dot(vViewPosition, vViewPosition);
+  if (nearD < 0.8 && smoothstep(0.12, 0.8, nearD) <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+}`;
+
+/**
  * Matières des modèles sculptés (vLook = brillance, lumière propre) : reflet du soleil et du ciel sur le métal poli,
  * liseré clair qui détache la silhouette du sol, lueur des fenêtres et des cristaux.
  */
@@ -448,7 +458,7 @@ export function animMaterial(map: THREE.Texture | null = null): THREE.MeshToonMa
     shader.vertexShader = 'varying float vDither;\nvarying vec2 vLook;\n' + ANIM_HEAD + AMB_VERT + shader.vertexShader.replace('#include <project_vertex>', AMB_PROJECT).replace('#include <begin_vertex>', ANIM_BEGIN).replace('#include <color_vertex>', COLOR_PATCH);
     shader.fragmentShader = '#define LUEUR uAmb.y\nuniform vec4 uAmb;\nvarying vec2 vAmb;\nvarying float vDither;\nvarying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT.replace('{\n', AMB_FRAGMENT + '{\n')).replace(
       '#include <clipping_planes_fragment>',
-      '#include <clipping_planes_fragment>\nif (vDither > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;',
+      '#include <clipping_planes_fragment>\nif (vDither > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;\n' + NEAR_FADE,
     );
   };
   // feuillages et herbes importés : plans texturés découpés au seuil alpha, visibles des deux côtés
@@ -478,22 +488,28 @@ export function hpBarMaterial(): THREE.ShaderMaterial {
     uniforms: {},
     vertexShader: /* glsl */ `
       attribute vec2 iHp; // fraction, largeur
-      varying vec2 vUv;
-      varying float vHp;
+      varying vec2 vP;
+      varying float vHp, vW;
       void main() {
-        vUv = uv;
         vHp = iHp.x;
+        vW = iHp.y;
+        vP = position.xy * vec2(iHp.y, 0.13);
         vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        center.xy += position.xy * vec2(iHp.y, 0.13);
+        // vue du héros : de près, la barre garde sa taille à l'écran
+        center.xy += vP * min(1.0, -center.z / 5.0);
         gl_Position = projectionMatrix * center;
       }`,
     fragmentShader: /* glsl */ `
-      varying vec2 vUv;
-      varying float vHp;
+      varying vec2 vP;
+      varying float vHp, vW;
       void main() {
-        vec2 e = min(vUv, 1.0 - vUv);
-        if (e.x < 0.03 || e.y < 0.18) { gl_FragColor = vec4(0.08, 0.06, 0.05, 0.95); return; }
-        vec3 c = vUv.x <= vHp ? mix(vec3(0.85, 0.16, 0.1), vec3(0.35, 0.85, 0.2), smoothstep(0.25, 0.6, vHp)) : vec3(0.25, 0.08, 0.06);
+        const float R = 0.065, BORD = 0.02;
+        float d = length(vec2(max(abs(vP.x) - vW * 0.5 + R, 0.0), vP.y)) - R;
+        if (d > 0.0) discard;
+        if (d > -BORD) { gl_FragColor = vec4(0.15, 0.08, 0.035, 0.95); return; }
+        float u = (vP.x + vW * 0.5 - BORD) / (vW - 2.0 * BORD);
+        vec3 c = u <= vHp ? mix(vec3(0.85, 0.16, 0.1), vec3(0.35, 0.85, 0.2), smoothstep(0.25, 0.6, vHp)) : vec3(0.3, 0.13, 0.08);
+        c *= vP.y > 0.012 ? 1.18 : 1.0;
         gl_FragColor = vec4(c, 0.95);
       }`,
   });

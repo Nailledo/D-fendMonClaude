@@ -66,8 +66,24 @@ export const ui = $state({
   room: null as null | { code: string; you: number; players: LobbyPlayer[]; settings: RoomSettings; inGame: boolean },
   game: null as null | { mode: Mode; mapId: string; difficulty: Difficulty; you: number; multi: boolean; level: number },
   paused: false,
-  /** vue à la première personne de son héros (ordinateur seulement, simple visualisation) */
+  /** vue à la première personne de son héros */
   fpv: false,
+  fp: {
+    /** pointeur capturé : la souris tourne la tête */
+    locked: false,
+    /** dernier appareil utilisé : c'est lui qui donne le nom des touches affichées */
+    device: 'kbm' as 'kbm' | 'pad' | 'touch',
+    /** viseur : rien, ennemi trop loin, ennemi à portée */
+    aim: 0,
+    /** ce qu'on peut utiliser devant soi */
+    use: null as null | { text: string; cost: number; ok: boolean },
+    /** sort en cours de visée : il part quand on relâche */
+    cast: '',
+    /** retour prévu à ses yeux : coup d'œil à la carte, ou héros à terre */
+    back: '' as '' | 'map' | 'respawn',
+    /** pointeur non capturable dans ce navigateur : on tourne la tête en glissant */
+    drag: false,
+  },
   /** écran de chargement : actif, avancement (0..1), étape en cours */
   loading: { active: true, progress: 0, label: 'Démarrage…', title: '' },
   hud: {
@@ -111,7 +127,7 @@ export const ui = $state({
   heroPointsGained: 0,
   chat: [] as { from: string; text: string; color: number; t: number }[],
   chatOpen: false,
-  toasts: [] as { id: number; text: string; kind: string }[],
+  toasts: [] as { id: number; text: string; kind: string; n: number }[],
   banner: null as null | { title: string; sub: string; id: number },
   debug: { on: false, fps: 0, calls: 0, tris: 0, ents: 0, ping: 0, kb: 0, res: 100 },
   portraits: {} as Record<string, string>,
@@ -150,7 +166,12 @@ if (typeof window !== 'undefined') {
 let toastId = 0;
 export function toast(text: string, kind = 'info', ms = 3200) {
   const id = ++toastId;
-  ui.toasts.push({ id, text, kind });
+  // la même annonce répétée se compte au lieu de s'empiler
+  const same = ui.toasts.findIndex((t) => t.text === text);
+  const n = same >= 0 ? ui.toasts[same].n + 1 : 1;
+  if (same >= 0) ui.toasts.splice(same, 1);
+  ui.toasts.push({ id, text, kind, n });
+  if (ui.toasts.length > 4) ui.toasts.shift();
   setTimeout(() => {
     const i = ui.toasts.findIndex((t) => t.id === id);
     if (i >= 0) ui.toasts.splice(i, 1);

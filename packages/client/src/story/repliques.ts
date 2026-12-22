@@ -31,7 +31,7 @@ const passe: Partial<Record<Moment, number>> = {};
 
 export function dire(m: Moment) {
   const d = DIT[m], t = performance.now();
-  if (ui.dialog || ui.end || ui.fpv) return;
+  if (ui.dialog || ui.end) return;
   if (t - dernier < (d.urgent ? 3000 : REPOS) || Math.random() > d.p) return;
   dernier = t;
   // jamais deux fois la même d'affilée

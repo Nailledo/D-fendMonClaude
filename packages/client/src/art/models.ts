@@ -42,6 +42,11 @@ export const K = {
   gate: (biome: Biome) => `gate:${biome}`,
   spawn: (biome: Biome) => `spawn:${biome}`,
   weapon: (kind: number | string) => `weapon:${kind}`,
+  /** première personne (art/models/mains.py) : poing fermé, main libre ou avant-bras, une tenue par arme */
+  hands: (kind: number, shape: 'poing' | 'libre' | 'bras') => `hands:${kind}:${shape}`,
+  handBow: 'hands:arc',
+  handArrow: 'hands:fleche',
+  handShield: 'hands:bouclier',
   /** emplacement de tour ; un biome peut avoir le sien (`slot:cendre:0`) */
   slot: (locked: boolean, biome?: Biome) => `slot:${biome ? biome + ':' : ''}${locked ? 1 : 0}`,
   /** `low` : château bas (sortie vers la caméra) ; `far` : version allégée, sculptée pour la vue de jeu */

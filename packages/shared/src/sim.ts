@@ -9,6 +9,7 @@ import { LEVELS, SURVIVAL_START_GOLD, type LevelDef } from './data/levels';
 import { LEVEL_SPEC_A, PROJ_KINDS, SoldierKind, TOWERS, campAura, mineIncome, type TowerLevel } from './data/towers';
 import { buildRuntimeMap, type RuntimeMap } from './mapgen';
 import { activePathsFor, scaledCount } from './preview';
+import { DRIVE_FREE, DRIVE_STOP, TOWER_R, driveGround, driveMove, driveStep, headingX, headingZ, pushOutOf, unpackDrive, type DriveGround } from './drive';
 import { Rng } from './rng';
 import { DmgType, FAMILIES, GameState, Prio, SHOOTERS, type Command, type Family, type GameConfig } from './types';
 import { MUTATION_INDEX, genStoryWaves, genSurvivalWave, mutationsFor, weatherFor, type Wave } from './waves';
@@ -226,6 +227,11 @@ export interface Hero {
   level: number;
   xp: number;
   cds: [number, number, number];
+  /** conduite directe (vue à la première personne) ; `on` : le joueur mène le héros, `age` : ticks sans nouvelle de lui */
+  drive: { on: boolean; age: number; dir: number; look: number; pace: number; hit: boolean; aim: number; seq: number };
+  /** coups et tirs partis depuis le début, ticks entre deux : les mains de la première personne tombent en mesure */
+  hits: number;
+  rhythm: number;
 }
 
 interface Proj {
@@ -329,6 +335,11 @@ function clampNum(v: unknown, lo: number, hi: number): number | null {
 }
 
 // ---------------------------------------------------------------- Simulation
+
+/** un ennemi est retenu en deçà de ce rayon (au carré) ; un héros mené par le joueur le lâche au-delà du second */
+const HOLD_R2 = 3.2, LET_GO_R2 = 4.8;
+/** allonge d'un coup en première personne (plus la taille de l'ennemi) */
+export const ARM_R = 1.6;
 
 export class Sim {
   readonly cfg: GameConfig;
@@ -435,7 +446,8 @@ export class Sim {
       const u = this.newUnit(HERO_UNIT, p.id, sp.x + ox, sp.z + (i >= 2 ? 1 : 0), base.hp, base.dmg[0], base.dmg[1], base.armor, base.cooldown, base.regen, null, -1);
       u.rangedType = base.dmgType;
       const h: Hero = { owner: p.id, def, cls, base, build, kit: buildKit(build), bonus: heroStatBonus(build), skills: heroSkills(build), uses: heroUses(build), pas, u, level: 1, xp: 0, cds: [0, 0, 0],
-        boons: [], offers: [], rageT: 0, rage: 0, savedWave: -1 };
+        boons: [], offers: [], rageT: 0, rage: 0, savedWave: -1,
+        drive: { on: false, age: 0, dir: 0, look: 0, pace: 0, hit: false, aim: -1, seq: 0 }, hits: 0, rhythm: 0 };
       u.hero = h;
       this.heroStats(h);
       u.hp = u.maxHp;
@@ -445,42 +457,22 @@ export class Sim {
 
   // ------------------------------------------------------------ collisions des unités
 
-  /** obstacles fixes (mares, décor solide) : x, z, rayon (marge du corps comprise) */
-  private solidsCache: number[] | null = null;
+  private ground: DriveGround | null = null;
   private tmpGoal = { x: 0, z: 0 };
   private solids(): number[] {
-    if (!this.solidsCache) {
-      const c: number[] = [];
-      for (const [px, pz, r] of this.map.def.pools ?? []) c.push(px, pz, r + 0.3);
-      for (const o of this.map.obstacles) c.push(o.x, o.z, o.r + 0.28);
-      for (const p of this.map.props) c.push(p.x, p.z, (p.kind === PropKind.Camp ? 1.1 : 0.4) + 0.28);
-      this.solidsCache = c;
-    }
-    return this.solidsCache;
+    return (this.ground ??= driveGround(this.map)).solids;
   }
 
   /** Appelle f(x, z, r) pour chaque obstacle : fixes, puis tours construites. */
   private eachSolid(f: (cx: number, cz: number, r: number) => void) {
     const c = this.solids();
     for (let i = 0; i < c.length; i += 3) f(c[i], c[i + 1], c[i + 2]);
-    for (const t of this.towers) f(t.x, t.z, 1.05);
+    for (const t of this.towers) f(t.x, t.z, TOWER_R);
   }
 
   /** Ramène un point hors des obstacles (sur leur bord) ; renvoie vrai s'il a bougé. */
   private pushOut(p: { x: number; z: number }) {
-    let moved = false;
-    for (let pass = 0; pass < 2; pass++) {
-      this.eachSolid((cx, cz, r) => {
-        const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
-        if (d2 >= r * r) return;
-        const d = Math.sqrt(d2);
-        if (d < 1e-4) { p.x = cx + r; moved = true; return; }
-        p.x = cx + (dx / d) * (r + 0.01);
-        p.z = cz + (dz / d) * (r + 0.01);
-        moved = true;
-      });
-    }
-    return moved;
+    return pushOutOf(this.solids(), this.towers, p);
   }
 
   /**
@@ -1098,6 +1090,7 @@ export class Sim {
         const x = clampNum(c.x, -this.map.def.hw, this.map.def.hw), z = clampNum(c.z, -this.map.def.hh, this.map.def.hh);
         if (!h || h.u.dead || x === null || z === null) return;
         this.release(h.u);
+        h.drive.on = false;
         h.u.focus = null;
         // destination dans l'eau, un rocher ou une tour : au bord le plus proche
         const goal = { x, z };
@@ -1114,6 +1107,7 @@ export class Sim {
         if (!e || !this.targetable(e, true) || !this.visible(e)) return;
         const u = h.u;
         this.release(u);
+        h.drive.on = false;
         u.moving = false;
         if (u.range <= 0 && e.flying) {
           // un héros de mêlée ne touche pas les volants : il se place dessous
@@ -1125,6 +1119,32 @@ export class Sim {
           return;
         }
         u.focus = e;
+        break;
+      }
+      case 'hdir': {
+        const h = this.heroes.find((h) => h.owner === pid);
+        const v = unpackDrive(c.v);
+        if (!h || !v) return;
+        const d = h.drive;
+        d.seq = v.seq;
+        d.look = v.look;
+        if (h.u.dead) return;
+        if (!d.on) {
+          // le joueur prend les commandes : plus d'ordre en cours, plus de cible
+          d.on = true;
+          this.release(h.u);
+          h.u.focus = null;
+        }
+        d.age = 0;
+        d.dir = v.dir;
+        d.pace = v.pace;
+        d.hit = v.hit;
+        d.aim = clampNum(c.e, 0, 0xffff) ?? -1;
+        break;
+      }
+      case 'hfree': {
+        const h = this.heroes.find((h) => h.owner === pid);
+        if (h) this.undrive(h);
         break;
       }
       case 'hskill': {
@@ -2417,6 +2437,7 @@ export class Sim {
   private killUnit(u: Unit) {
     this.release(u);
     u.focus = null;
+    if (u.hero) { u.hero.drive.on = false; u.moving = false; }
     u.dead = true;
     u.hp = 0;
     u.shield = 0;
@@ -2433,6 +2454,151 @@ export class Sim {
   /** Ticks entre deux attaques (plus vite pendant une compétence qui enrage). */
   private attackTicks(u: Unit) {
     return u.hero && u.hero.rageT > 0 ? Math.max(1, Math.round(u.cdTicks / (1 + u.hero.rage))) : u.cdTicks;
+  }
+
+  // ------------------------------------------------------------ gestes des unités
+
+  /** Retient jusqu'à `cap` ennemis au contact, en plus de la cible. */
+  private holdExtra(u: Unit, cap: number) {
+    for (let k = u.extra.length - 1; k >= 0; k--) {
+      const e = u.extra[k];
+      if (e.dead || e.burrowed || e.flying) this.dropExtra(u, k);
+    }
+    if (u.extra.length >= cap) return;
+    for (const e of this.enemies) {
+      if (u.extra.length >= cap) break;
+      if (e === u.target || e.dead || e.flying || e.burrowed || e.blockers.length || !this.visible(e)) continue;
+      const dx = e.x - u.x, dz = e.z - u.z;
+      if (dx * dx + dz * dz < HOLD_R2) { u.extra.push(e); e.blockers.push(u); }
+    }
+  }
+
+  private dropExtra(u: Unit, k: number) {
+    const e = u.extra[k];
+    u.extra.splice(k, 1);
+    const j = e.blockers.indexOf(u);
+    if (j >= 0) e.blockers.splice(j, 1);
+  }
+
+  /** Coup au corps à corps. */
+  private strike(u: Unit, e: Enemy) {
+    const t = u.tower;
+    u.cdT = this.attackTicks(u);
+    if (u.hero) u.hero.hits++;
+    let dmg = this.rollDmg(u.dmgMin, u.dmgMax) * (u.buffT > 0 ? 1.5 : 1) * (1 + (t ? t.auraDmg : 0));
+    let flags = 0;
+    if (t && t.level === 4 && t.sk[1] > 0 && this.rng.next() < TOWERS.barracks[4].skills![1].values[t.sk[1] - 1]) { dmg *= 2; flags = 1; }
+    if (u.hero) { const k = this.heroCrit(u.hero); if (k > 1) { dmg *= k; flags = 1; } dmg *= this.heroDmgMul(u.hero, e); }
+    else if (u.kind !== HERO_UNIT) dmg *= this.soldierAura(u, 'atk');
+    const dealt = this.damage(e, dmg, u.hero ? u.hero.base.dmgType : DmgType.Phys, u.owner, u.hero, flags);
+    if (u.hero && u.hero.pas.has('vampire')) u.hp = Math.min(u.maxHp, u.hp + dealt * 0.2);
+    if (u.hero && !e.dead) this.heroOnHit(u.hero, e);
+  }
+
+  /** Tir d'un héros à distance ou d'une tourelle. */
+  private shootAt(u: Unit, first: Enemy) {
+    u.cdT = this.attackTicks(u);
+    const h = u.hero;
+    if (h) h.hits++;
+    const flask = !!h && h.pas.has('instable');
+    const kind = h ? (flask ? PROJ_KINDS.indexOf('shell') : h.base.dmgType === DmgType.Magic || h.cls?.id === 'artificier' ? FIRE_HERO_BOLT : FIRE_HERO_ARROW) : FIRE_TURRET;
+    const shoot = (tg: Enemy) => {
+      const flight = this.flightTicks(u.x, u.z, tg.x, tg.z, flask ? 11 : 16);
+      const dmg = this.rollDmg(u.dmgMin, u.dmgMax) * (u.buffT > 0 ? 1.5 : 1) * (h ? this.heroDmgMul(h, tg) : 1);
+      const pr = this.mkProj(kind, null, u.owner, flask ? null : tg, tg.x, tg.z, flight, dmg, h ? h.base.dmgType : DmgType.Phys, flask ? 1.2 : 0, true, h);
+      if (h) {
+        if (h.pas.has('tirmortel')) pr.mortel = 0.06;
+        if (h.pas.has('givre')) { pr.slowF = 0.3; pr.slowT = sec(1.5); }
+        if (h.pas.has('brulure')) pr.poison = dmg * 0.3;
+        if (h.pas.has('venin') || h.pas.has('contagion') || h.pas.has('saignement')) pr.poison = Math.max(pr.poison, dmg * 0.3);
+        if (h.pas.has('lourd')) pr.shred = 0.25;
+      }
+      this.projs.push(pr);
+      this.ev(Ev.Fire, kind, h ? Src.Hero : Src.Unit, h ? u.owner : u.id & 0xffff, tg.id, tg.x, tg.z, flight);
+    };
+    shoot(first);
+    if (h && h.pas.has('multi')) {
+      const t2 = this.findTarget(u.x, u.z, u.range, true, first);
+      if (t2) shoot(t2);
+    }
+  }
+
+  // ------------------------------------------------------------ conduite directe (première personne)
+
+  private undrive(h: Hero) {
+    if (!h.drive.on) return;
+    h.drive.on = false;
+    const u = h.u;
+    this.release(u);
+    u.hx = u.x; u.hz = u.z;
+    u.moving = false;
+  }
+
+  /**
+   * Un tick de héros mené par le joueur : il va où on le pousse, frappe où on regarde, et retient les ennemis
+   * au contact tant qu'il tient sa place ou se bat. Renvoie faux quand il reprend ses automatismes.
+   */
+  private stepDriven(u: Unit, h: Hero): boolean {
+    const d = h.drive;
+    h.rhythm = Math.min(255, this.attackTicks(u));
+    const lim = this.speed; // en vitesse ×2, deux ticks passent pour un rappel du joueur
+    d.age++;
+    if (d.age > DRIVE_STOP * lim) { d.pace = 0; d.hit = false; }
+    if (d.age > DRIVE_FREE * lim) { this.undrive(h); return false; }
+    if (d.pace && u.speed > 0) {
+      this.solids();
+      driveMove(this.ground!, this.towers, u, d.dir, driveStep(u.speed, d));
+    }
+    u.moving = d.pace > 0;
+    u.hx = u.x; u.hz = u.z;
+    // qui il retient : marcher sans frapper rompt le contact
+    const far = (e: Enemy) => { const dx = e.x - u.x, dz = e.z - u.z; return dx * dx + dz * dz > LET_GO_R2; };
+    const holding = !d.pace || d.hit;
+    if (u.target && (!holding || u.target.dead || u.target.burrowed || u.target.flying || far(u.target))) this.release(u);
+    for (let k = u.extra.length - 1; k >= 0; k--) if (far(u.extra[k])) this.dropExtra(u, k);
+    if (holding) {
+      if (!u.target) {
+        let best: Enemy | null = null, bd = HOLD_R2;
+        for (const e of this.enemies) {
+          if (!this.targetable(e, false) || !this.visible(e)) continue;
+          const dx = e.x - u.x, dz = e.z - u.z, d2 = dx * dx + dz * dz;
+          if (d2 < bd) { bd = d2; best = e; }
+        }
+        if (best) this.engage(u, best);
+      }
+      if (u.target) this.holdExtra(u, HERO_EXTRA_HOLD);
+    }
+    // coup ou tir, au rythme habituel du héros
+    if (u.cdT > 0) u.cdT--;
+    const e = d.hit ? this.aimed(u, d.look, d.aim) : null;
+    u.fighting = !!e && u.range <= 0;
+    if (e && u.cdT <= 0) {
+      if (u.range > 0) this.shootAt(u, e);
+      else this.strike(u, e);
+    }
+    if (!u.target && u.hp < u.maxHp && u.regen > 0) u.hp = Math.min(u.maxHp, u.hp + u.regen * DT);
+    return true;
+  }
+
+  /**
+   * Ennemi frappé : celui du point de visée s'il est à portée et devant soi, sinon le plus proche dans l'axe du regard
+   * (à portée de bras pour la mêlée, dans un cône étroit pour le tir).
+   */
+  private aimed(u: Unit, look: number, aim: number): Enemy | null {
+    const shot = u.range > 0, lx = headingX(look), lz = headingZ(look);
+    const cone = shot ? 0.97 : 0.5, wide = shot ? 0.9 : 0.25;
+    let best: Enemy | null = null, bestScore = Infinity;
+    for (const e of this.enemies) {
+      if (!this.targetable(e, shot) || !this.visible(e)) continue;
+      const dx = e.x - u.x, dz = e.z - u.z, l = Math.sqrt(dx * dx + dz * dz);
+      if (l > (shot ? u.range : ARM_R + e.def.size * 0.3)) continue;
+      const cos = l > 0.3 ? (dx * lx + dz * lz) / l : 1;
+      if (e.id === aim && cos > wide) return e;
+      if (cos < cone) continue;
+      const score = shot ? 1 - cos : l;
+      if (score < bestScore) { bestScore = score; best = e; }
+    }
+    return best;
   }
 
   private stepUnits() {
@@ -2452,6 +2618,7 @@ export class Sim {
         continue;
       }
       if (u.buffT > 0) u.buffT--;
+      if (u.hero?.drive.on && this.stepDriven(u, u.hero)) continue;
       const t = u.tower;
       // cible imposée (héros) : la mêlée va au contact, le tir s'approche juste à portée
       if (u.focus) {
@@ -2505,21 +2672,7 @@ export class Sim {
       // retenir des ennemis supplémentaires : compétence Provocation, et tout héros au contact
       // (un héros posé au milieu du chemin arrête aussi ceux qui le frôlent, et prend leurs coups)
       const holds = u.hero ? HERO_EXTRA_HOLD : t && t.level === 3 && t.sk[1] > 0 ? TOWERS.barracks[3].skills![1].values[t.sk[1] - 1] : 0;
-      if (holds > 0 && u.target) {
-        const cap = holds;
-        for (let k = u.extra.length - 1; k >= 0; k--) {
-          const e = u.extra[k];
-          if (e.dead || e.burrowed || e.flying) { u.extra.splice(k, 1); const j = e.blockers.indexOf(u); if (j >= 0) e.blockers.splice(j, 1); }
-        }
-        if (u.extra.length < cap) {
-          for (const e of this.enemies) {
-            if (u.extra.length >= cap) break;
-            if (e === u.target || e.dead || e.flying || e.burrowed || e.blockers.length || !this.visible(e)) continue;
-            const dx = e.x - u.x, dz = e.z - u.z;
-            if (dx * dx + dz * dz < 3.2) { u.extra.push(e); e.blockers.push(u); }
-          }
-        }
-      }
+      if (holds > 0 && u.target) this.holdExtra(u, holds);
       // déplacement
       let gx = u.hx, gz = u.hz;
       if (u.target) {
@@ -2548,15 +2701,7 @@ export class Sim {
         if (dx * dx + dz * dz <= reach * reach) {
           u.fighting = true;
           if (u.cdT <= 0) {
-            u.cdT = this.attackTicks(u);
-            let dmg = this.rollDmg(u.dmgMin, u.dmgMax) * (u.buffT > 0 ? 1.5 : 1) * (1 + (t ? t.auraDmg : 0));
-            let flags = 0;
-            if (t && t.level === 4 && t.sk[1] > 0 && this.rng.next() < TOWERS.barracks[4].skills![1].values[t.sk[1] - 1]) { dmg *= 2; flags = 1; }
-            if (u.hero) { const k = this.heroCrit(u.hero); if (k > 1) { dmg *= k; flags = 1; } dmg *= this.heroDmgMul(u.hero, e); }
-            else if (u.kind !== HERO_UNIT) dmg *= this.soldierAura(u, 'atk');
-            const dealt = this.damage(e, dmg, u.hero ? u.hero.base.dmgType : DmgType.Phys, u.owner, u.hero, flags);
-            if (u.hero && u.hero.pas.has('vampire')) u.hp = Math.min(u.maxHp, u.hp + dealt * 0.2);
-            if (u.hero && !e.dead) this.heroOnHit(u.hero, e);
+            this.strike(u, e);
           }
         }
       }
@@ -2568,29 +2713,7 @@ export class Sim {
           tgt = dx * dx + dz * dz <= u.range * u.range ? u.focus : null;
         } else tgt = this.findTarget(u.x, u.z, u.range, true);
         if (tgt) {
-          u.cdT = this.attackTicks(u);
-          const h = u.hero;
-          const flask = !!h && h.pas.has('instable');
-          const kind = h ? (flask ? PROJ_KINDS.indexOf('shell') : h.base.dmgType === DmgType.Magic || h.cls?.id === 'artificier' ? FIRE_HERO_BOLT : FIRE_HERO_ARROW) : FIRE_TURRET;
-          const shoot = (tg: Enemy) => {
-            const flight = this.flightTicks(u.x, u.z, tg.x, tg.z, flask ? 11 : 16);
-            const dmg = this.rollDmg(u.dmgMin, u.dmgMax) * (u.buffT > 0 ? 1.5 : 1) * (h ? this.heroDmgMul(h, tg) : 1);
-            const pr = this.mkProj(kind, null, u.owner, flask ? null : tg, tg.x, tg.z, flight, dmg, h ? h.base.dmgType : DmgType.Phys, flask ? 1.2 : 0, true, h);
-            if (h) {
-              if (h.pas.has('tirmortel')) pr.mortel = 0.06;
-              if (h.pas.has('givre')) { pr.slowF = 0.3; pr.slowT = sec(1.5); }
-              if (h.pas.has('brulure')) pr.poison = dmg * 0.3;
-              if (h.pas.has('venin') || h.pas.has('contagion') || h.pas.has('saignement')) pr.poison = Math.max(pr.poison, dmg * 0.3);
-              if (h.pas.has('lourd')) pr.shred = 0.25;
-            }
-            this.projs.push(pr);
-            this.ev(Ev.Fire, kind, h ? Src.Hero : Src.Unit, h ? u.owner : u.id & 0xffff, tg.id, tg.x, tg.z, flight);
-          };
-          shoot(tgt);
-          if (h && h.pas.has('multi')) {
-            const t2 = this.findTarget(u.x, u.z, u.range, true, tgt);
-            if (t2) shoot(t2);
-          }
+          this.shootAt(u, tgt);
         }
       }
       // régénération hors combat

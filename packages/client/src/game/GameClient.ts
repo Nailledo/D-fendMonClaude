@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {
   AVENTURIER, BOONS, BOON_LEVELS, CAMP_RALLY_R, CLASSES, ENEMIES, skinIndex, bossPhase, NIGHT_RANGE, TORCH_R, Ev, FAMILIES, HERO_RESPAWN_S, ITEMS, Item, perksOf, survivalStars, FIRE_HERO_ARROW, FIRE_HERO_BOLT, FIRE_METEOR, FIRE_TURRET, GameState, Impact,
-  LEVEL_SPEC_A, MUTATIONS, PF_ACTIVE, PF_CONNECTED, PF_SPEED2, PLAYER_COLORS, SPELLS, sanitizeSpells, Src, TICK_RATE, TOWERS, UF_DEAD, UF_FOCUS,
+  LEVEL_SPEC_A, MUTATIONS, PF_ACTIVE, PF_CONNECTED, PF_SPEED2, PLAYER_COLORS, SPELLS, sanitizeSpells, Src, TICK_RATE, TOWERS, UF_DEAD, UF_DRIVEN, UF_FIGHTING, UF_FOCUS, UF_MOVING, ARM_R, HERO_UNIT, fromHeading,
   ET_FLEEING, ET_REVEALED, PROP_FOUND, PROP_INFO, PropKind, SECRETS, SECRET_TOTAL, PRIO_NAMES, SHOOTERS, SKILL_UNLOCK, TRAITS, Trait, kitSkills, kitWake, classLook, heroPoints, buildRuntimeMap, campAura, type Command, type GameConfig, type RuntimeMap, type Snapshot,
 } from '@dfend/shared';
 import { audio } from '../audio/Audio';
 import { Entities } from '../render/Entities';
-import { forgetPools } from '../render/InstPool';
+import { cullPools, forgetPools } from '../render/InstPool';
 import { Decal, Fx, SHOT_BOULDER } from '../render/Fx';
 import { Ambiance } from '../render/Ambiance';
 import { WeatherView } from '../render/Weather';
@@ -15,7 +15,7 @@ import { PropsView } from '../render/Props';
 import type { Renderer } from '../render/Renderer';
 import { buildWorld, type WorldInfo } from '../render/World';
 import type { Host } from '../net/host';
-import { ACTION_LABELS, keys, settings, type Action } from '../settings';
+import { ACTION_LABELS, keys, keysFpv, settings, tuning, type Action, type FpAction } from '../settings';
 import { banner, progress, saveProgress, toast, ui } from '../state.svelte';
 import { addBonusStars, consumeItem, spellText } from '../meta';
 import { PROLOGUE, STORY } from '../story/dialogs';
@@ -23,11 +23,18 @@ import { dire, taire } from '../story/repliques';
 import { Prologue } from './Prologue';
 import { drape } from '../render/drape';
 import { Interp } from './Interp';
+import { FirstPerson, reducedMotion } from './FirstPerson';
+import { FpHud } from './FpHud';
+import { Hands } from '../render/Hands';
 import { radialRadius } from '../ui/radialLayout';
 
 /** Éléments DOM positionnés à chaque frame (sans passer par la réactivité). */
-export const dom: { radial: HTMLElement | null; waves: (HTMLElement | null)[]; dmg: HTMLElement | null; pings: HTMLElement | null } = {
-  radial: null, waves: [], dmg: null, pings: null,
+export const dom: {
+  radial: HTMLElement | null; waves: (HTMLElement | null)[]; dmg: HTMLElement | null; pings: HTMLElement | null;
+  /** première personne : boussole, marques des coups reçus, manche sous le pouce, point de visée */
+  compass: HTMLCanvasElement | null; hits: HTMLElement | null; stick: HTMLElement | null;
+} = {
+  radial: null, waves: [], dmg: null, pings: null, compass: null, hits: null, stick: null,
 };
 
 type Targeting = null | { kind: 'spell'; s: 0 | 1 } | { kind: 'item'; i: number } | { kind: 'hskill'; i: 0 | 1 | 2 } | { kind: 'rally'; tower: number } | { kind: 'campRally'; prop: number } | { kind: 'hmove' };
@@ -71,6 +78,17 @@ const THROW_FX: Record<string, number> = { bombe: 12, grenades: 12, piege: 12, f
 /** Compétences en pirouette, et en bond suivi d'un coup au sol. */
 const SPIN_FX = new Set(['tourbillon', 'lames', 'faux', 'elan']);
 const SLAM_FX = new Set(['marteau', 'colere', 'seisme', 'coup', 'ethan', 'rempart']);
+
+/** Ordres qui terminent un coup d'œil à la carte. */
+const GLANCE_DONE = new Set<Command['k']>(['build', 'up', 'spec', 'skill', 'sell', 'rally', 'campRally', 'prop']);
+/** Touches de la vue du héros qui lancent quelque chose au point visé. */
+type Cast = Extract<Targeting, { kind: 'spell' | 'item' | 'hskill' }>;
+const FP_CASTS: Partial<Record<FpAction, Cast>> = {
+  skill1: { kind: 'hskill', i: 0 }, skill2: { kind: 'hskill', i: 1 }, ult: { kind: 'hskill', i: 2 },
+  spell1: { kind: 'spell', s: 0 }, spell2: { kind: 'spell', s: 1 }, item3: { kind: 'item', i: Item.Givre }, item4: { kind: 'item', i: Item.Bombe },
+};
+/** distance à laquelle on peut viser le sol en première personne */
+const FP_CAST_R = 24;
 
 export class GameClient {
   readonly map: RuntimeMap;
@@ -161,9 +179,18 @@ export class GameClient {
     this.props = new PropsView(this.map.props, this.map.def.biome, this.world.heightAt);
     r.scene.add(this.props.group);
     this.interp = new Interp(this.map, host.local);
+    this.fps = new FirstPerson(this, this.map, r.gl.domElement);
+    this.disposers.push(() => this.fps.dispose());
     host.onSnapshot = (b) => {
       this.snapshotBytes += b.byteLength;
       this.interp.push(b);
+      const s = this.interp.latest;
+      if (!s) return;
+      const hi = s.heroIndex(this.you);
+      this.fps.onSnapshot(s, hi, performance.now());
+      if (hi < 0) return;
+      if (this.fpHitN >= 0 && s.hHits[hi] !== this.fpHitN) this.fpHits.push(s.tick);
+      this.fpHitN = s.hHits[hi];
     };
     // anneaux de sélection
     const ringMat = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
@@ -266,8 +293,12 @@ export class GameClient {
 
   // ------------------------------------------------------------ commandes
 
+  get local() { return this.host.local; }
+
   send(c: Command) {
     this.host.send(c);
+    // coup d'œil à la carte depuis la vue du héros : on y redescend dès que le choix est fait
+    if (this.fpBack === 'map' && GLANCE_DONE.has(c.k)) this.glanceT = 0.45;
   }
 
   build(fam: number) {
@@ -415,52 +446,307 @@ export class GameClient {
 
   // ------------------------------------------------------------ vue du héros
 
-  /** vue à la première personne de son héros : simple visualisation, à l'ordinateur seulement */
-  private fpv = false;
-  /** unité du héros vu de l'intérieur (masquée tant que la caméra est près de sa tête) */
+  /** vue à la première personne de son héros : marche, regard et combat (voir FirstPerson) */
+  readonly fps: FirstPerson;
+  private fpHud = new FpHud();
+  /** mains et arme vues par ses yeux ; créées dès que la classe du héros est connue */
+  private hands: Hands | null = null;
+  /** coups du héros annoncés par la partie, pas encore montrés (l'image a un temps de retard sur l'état reçu) */
+  private fpHits: number[] = [];
+  private fpHitN = -1;
+  /** unité du héros vu de l'intérieur (masquée tant que la caméra est dans sa tête) */
   private fpvUnit = -1;
-  /** clic gauche maintenu : on tourne la tête (et le héros avec) */
-  private fpLooking = false;
+  /** touche tenue : l'anneau montre où le sort tombera, la relâcher le lance */
+  private fpCast: (Cast & { key: FpAction }) | null = null;
+  /** retour prévu dans la vue du héros : après un coup d'œil à la carte, ou quand il se relève */
+  private fpBack: '' | 'map' | 'respawn' = '';
+  /** délai avant de redescendre une fois le choix fait (0 : rien de prévu) */
+  private glanceT = 0;
+  private fpHp = 1;
 
-  /** Bascule la vue du héros (raccourci, bouton du HUD). */
+  private get fpv() { return this.fps.on; }
+
+  /** Bascule la vue du héros (raccourci, bouton près du portrait, Select). */
   toggleFirstPerson() {
-    if (this.fpv) { this.exitFirstPerson(); return; }
-    if (ui.touch) return;
-    const why = this.fpvBlocked() || (this.heroEye() ? '' : 'Votre héros doit être en vie pour voir par ses yeux');
-    if (why) { toast(why, 'info', 2500); return; }
+    if (this.fps.on) { this.fpBack = ''; this.exitFirstPerson(); return; }
+    const b = this.heroBody(), s = this.interp.latest;
+    const why = this.fpvBlocked() || (b ? '' : 'Votre héros doit être en vie pour voir par ses yeux');
+    if (why || !b || !s) { toast(why, 'info', 2500); return; }
     this.cancel();
-    this.fpv = ui.fpv = true;
+    this.fpBack = ui.fp.back = '';
+    this.glanceT = 0;
+    this.fpHp = b.hp;
+    ui.fpv = true;
+    this.fps.enter(b.x, b.z, this.ents.unitYaw(b.id), s, s.heroIndex(this.you), b.busy);
+    this.syncHud();
   }
 
   /** Retour à la vue d'ensemble, centrée sur le héros. */
   exitFirstPerson() {
-    if (!this.fpv) return;
-    this.fpv = ui.fpv = false;
-    this.ents.heroLook.yaw = NaN;
-    const hp = this.heroPos();
-    if (hp) this.r.focus(hp.x, hp.z);
+    if (!this.fps.on) return;
+    this.fps.leave();
+    this.fpCast = null;
+    ui.fpv = false;
+    ui.fp.use = null;
+    ui.fp.cast = '';
+    ui.fp.aim = 0;
+    this.r.focus(this.fps.x, this.fps.z);
   }
 
-  /** Moments où la vue du héros n'a pas sa place (cinématique, dialogue, fin de partie) : la raison, sinon ''. */
+  /** Coup d'œil à la carte : on remonte le temps d'un choix, la même touche (ou le choix fait) ramène au héros. */
+  glance() {
+    if (this.fps.on) { this.exitFirstPerson(); this.fpBack = 'map'; this.glanceT = 0; } else if (this.fpBack === 'map') this.toggleFirstPerson();
+  }
+
+  /** Moments où la vue du héros n'a pas sa place (cinématique, fin de partie) : la raison, sinon ''. */
   private fpvBlocked(): string {
-    if (ui.dialog || this.prologue || this.ents.hideHeroes) return 'Pas pendant une scène';
+    if (this.prologue || this.ents.hideHeroes) return 'Pas pendant une scène';
     if (ui.end) return 'La partie est terminée';
     return '';
   }
 
-  /** Yeux du héros du joueur local (chacun le sien en coopération), ou null s'il n'est pas en jeu. */
-  private heroEye(): { x: number; y: number; z: number; yaw: number; id: number } | null {
+  /** Héros du joueur local dans l'image interpolée, ou null s'il n'est pas debout. */
+  private heroBody() {
     const s = this.interp.latest;
     if (!s) return null;
     const hi = s.heroIndex(this.you);
     if (hi < 0) return null;
-    const f = this.interp.frame;
-    const id = s.hUnit[hi];
-    const i = f.unitIdx(id);
+    const f = this.interp.frame, id = s.hUnit[hi], i = f.unitIdx(id);
     if (i < 0 || f.uFlags[i] & UF_DEAD) return null;
-    const x = f.uX[i], z = f.uZ[i];
-    const y = Math.max(this.ents.heroEye(s.hType[hi]), this.world.heightAt(x, z) + 0.6);
-    return { x, y, z, yaw: this.ents.unitYaw(id), id };
+    // il exécute un ordre : marche vers un point, ou ennemi désigné
+    const busy = !(f.uFlags[i] & UF_DRIVEN) && (f.uFlags[i] & (UF_MOVING | UF_FOCUS)) !== 0;
+    return { i, hi, id, x: f.uX[i], z: f.uZ[i], hp: f.uHp[i], busy, range: s.hRange[hi], eye: this.ents.heroEye(s.hType[hi]) };
+  }
+
+  /** Une image en première personne : ennemi visé, marche, caméra. */
+  private updateFirstPerson(dt: number, paused: boolean): ReturnType<FirstPerson['camera']> | null {
+    const fps = this.fps;
+    fps.pollPad(dt);
+    if (!fps.on) {
+      this.fpReturn(dt);
+      return null;
+    }
+    const b = this.heroBody();
+    if (!b || this.fpvBlocked()) {
+      this.exitFirstPerson();
+      // tombé au combat : la vue revient au héros quand il se relève, si on n'a rien fait d'autre entre-temps
+      if (!b && !ui.end) this.fpBack = 'respawn';
+      return null;
+    }
+    fps.setBlocked(!!(ui.paused || ui.overlay || ui.dialog || ui.chatOpen || ui.end));
+    this.fpAimAt(b.range);
+    fps.update(dt, b, paused);
+    const eye = fps.camera(dt, this.world.heightAt(fps.x, fps.z), b.eye);
+    if (b.hp < this.fpHp - 0.002) this.fpHurt(this.fpHp - b.hp);
+    this.fpHp = b.hp;
+    this.fpvUnit = b.id;
+    return eye;
+  }
+
+  /** Mains : elles frappent au rythme du héros, et chaque coup confirmé claque au moment où ses dégâts s'affichent. */
+  private updateHands(dt: number, s: Snapshot, frozen: boolean) {
+    const hi = s.heroIndex(this.you), fps = this.fps, r = this.r;
+    if (hi < 0) return;
+    if (!this.hands) {
+      this.hands = new Hands(r.scene, classLook(s.hCls[hi]).weapon, this.ents.playerSkin[this.you] ?? 0, PLAYER_COLORS[this.you] ?? 0xffffff);
+      if (s.hRange[hi] <= 0) this.hands.onSwing = () => audio.play('swing', 0.8);
+      fps.onStep = () => audio.play('step');
+    }
+    const inside = r.fp.blend > 0.82 && fps.on, pace = Math.max(1, s.speed) * TICK_RATE;
+    while (this.fpHits.length && this.fpHits[0] <= this.interp.renderTick) {
+      this.fpHits.shift();
+      if (inside) this.fpLanded(s.hRange[hi] <= 0);
+    }
+    this.hands.update(dt, {
+      camera: r.camera, aspect: r.width / r.height, show: inside ? (r.fp.blend - 0.82) / 0.18 : 0,
+      yaw: fps.yaw, pitch: fps.pitch, stride: fps.stride, walk: fps.walk,
+      hit: fps.hit && fps.leading, near: fps.aimNear, guard: fps.aimNear && fps.pace === 0, prep: !!this.fpCast,
+      ranged: s.hRange[hi] > 0,
+      lead: Math.max(0.1, Math.min(0.4, fps.lag / 1000 + (s.tick - this.interp.renderTick) / pace + 0.02)),
+      period: (s.hRhythm[hi] || 16) / pace,
+      frozen, calm: reducedMotion(),
+    });
+  }
+
+  /** Coup porté : l'arme finit son geste, l'ennemi en face accuse le choc. */
+  private fpLanded(melee: boolean) {
+    this.hands?.landed();
+    if (!melee) { this.fps.kick(0.012); return; }
+    const f = this.interp.frame, i = f.enemyIdx(this.fps.aimId);
+    if (i >= 0) {
+      const dx = this.fps.x - f.eX[i], dz = this.fps.z - f.eZ[i], l = Math.hypot(dx, dz) || 1;
+      this.fx.burst(f.eX[i] + (dx / l) * 0.35, f.eY[i] + 0.8, f.eZ[i] + (dz / l) * 0.35, 9, 0xffe9b0, 3.2, 0.07, 0.28, true, 0);
+    }
+    audio.play('slash');
+    this.fps.kick(0.02, this.fpHitN & 1 ? 0.25 : -0.25);
+  }
+
+  /** Projectile ou sort de son propre héros : il part de l'arme tenue à l'écran. */
+  private fpMuzzle(owner: number, out: { x: number; y: number; z: number }) {
+    return owner === this.you && this.fps.on && !!this.hands?.muzzle(out);
+  }
+
+  private fpReturn(dt: number) {
+    if (ui.fp.back !== this.fpBack) ui.fp.back = this.fpBack;
+    if (!this.fpBack) return;
+    if (this.fpBack === 'respawn') {
+      if (ui.sel || this.targeting) this.fpBack = '';
+      else if (!ui.paused && !ui.dialog && !ui.overlay && this.heroBody() && this.r.fp.blend === 0) this.toggleFirstPerson();
+      return;
+    }
+    if (this.glanceT > 0 && !this.targeting && (this.glanceT -= dt) <= 0) this.toggleFirstPerson();
+  }
+
+  /** Ennemi au centre de l'écran, ou à défaut le plus proche dans l'axe s'il est à portée (même règle que la simulation). */
+  private fpAimAt(range: number) {
+    const f = this.interp.frame, fps = this.fps;
+    const reach = (i: number) => {
+      if (range <= 0 && f.eY[i] > 0) return false;
+      return Math.hypot(f.eX[i] - fps.x, f.eZ[i] - fps.z) <= (range > 0 ? range : ARM_R + (ENEMIES[f.eType[i]]?.size ?? 1) * 0.3);
+    };
+    let best = this.enemyOnScreen(this.r.width / 2, this.r.height / 2), near = best >= 0 && reach(best);
+    if (!near) {
+      const lx = Math.sin(fps.yaw), lz = Math.cos(fps.yaw), cone = range > 0 ? 0.985 : 0.55;
+      let bd = Infinity;
+      for (let i = 0; i < f.eN; i++) {
+        if (!reach(i) || (f.eTraits[i] & Trait.Camo && !(f.eTraits[i] & ET_REVEALED))) continue;
+        const dx = f.eX[i] - fps.x, dz = f.eZ[i] - fps.z, l = Math.hypot(dx, dz) || 1;
+        if (l > 0.3 && (dx * lx + dz * lz) / l < cone) continue;
+        if (l < bd) { bd = l; best = i; near = true; }
+      }
+    }
+    fps.aimId = best >= 0 ? f.eId[best] : -1;
+    fps.aimNear = near;
+    const a = best < 0 ? 0 : near ? 2 : 1;
+    if (ui.fp.aim !== a) ui.fp.aim = a;
+  }
+
+  /** Coup reçu : la vue accuse le choc et une marque rouge montre d'où il vient. */
+  private fpHurt(part: number) {
+    const f = this.interp.frame, fps = this.fps;
+    let best = -1, bd = 9;
+    for (let i = 0; i < f.eN; i++) {
+      const d = (f.eX[i] - fps.x) ** 2 + (f.eZ[i] - fps.z) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    const from = best >= 0 ? Math.atan2(f.eX[best] - fps.x, f.eZ[best] - fps.z) : fps.yaw;
+    fps.kick(Math.min(0.09, 0.02 + part * 0.35), Math.sin(fps.yaw - from));
+    this.fpHud.hit(fps.yaw - from, Math.min(1, 0.45 + part * 4));
+    this.hands?.hurt();
+    audio.play('hurt');
+  }
+
+  /** Point visé au centre de l'écran, à `max` unités du héros au plus : l'ennemi sous le viseur, sinon le sol. */
+  private fpPoint(max: number) {
+    const fps = this.fps, f = this.interp.frame;
+    let dx: number, dz: number;
+    const ei = ui.fp.aim ? f.enemyIdx(fps.aimId) : -1;
+    const p = ei >= 0 ? { x: f.eX[ei], z: f.eZ[ei] } : fps.pitch < -0.02 ? this.r.pick(this.r.width / 2, this.r.height / 2) : null;
+    if (p) { dx = p.x - fps.x; dz = p.z - fps.z; } else { dx = Math.sin(fps.yaw) * max; dz = Math.cos(fps.yaw) * max; }
+    const l = Math.hypot(dx, dz), k = l > max ? max / l : 1;
+    const d = this.map.def;
+    return { x: Math.max(-d.hw, Math.min(d.hw, fps.x + dx * k)), z: Math.max(-d.hh, Math.min(d.hh, fps.z + dz * k)) };
+  }
+
+  /** Touche, bouton de manette ou bouton à l'écran de la vue du héros. */
+  fpAction(a: FpAction, down: boolean) {
+    if (a === 'fpv') { if (down) this.toggleFirstPerson(); return; }
+    if (!this.fps.on) return;
+    const cast = FP_CASTS[a];
+    if (cast) {
+      if (down) this.fpPrepare(a, cast);
+      else if (this.fpCast?.key === a) this.fpRelease();
+      return;
+    }
+    if (!down) return;
+    audio.unlock();
+    switch (a) {
+      case 'use': this.fpUse(); break;
+      case 'boon1': this.takeBoon(0); break;
+      case 'boon2': this.takeBoon(1); break;
+      case 'wave': this.callWave(); break;
+      case 'speed': this.toggleSpeed(); break;
+      case 'map': this.glance(); break;
+      case 'chat': if (!this.host.local) ui.chatOpen = true; break;
+    }
+  }
+
+  fpDrop() {
+    this.fpCast = null;
+  }
+
+  /** Sans zone à viser : lancé tout de suite. Sinon l'anneau apparaît, et le sort part quand on relâche. */
+  private fpPrepare(key: FpAction, c: Cast) {
+    const h = ui.hud.hero;
+    let ok: boolean, aimed: boolean;
+    if (c.kind === 'hskill') {
+      const sk = hudSkills()[c.i];
+      ok = !!sk && !h.dead && h.level >= SKILL_UNLOCK[c.i] && h.cds[c.i] <= 0;
+      aimed = !!sk?.targeted;
+    } else if (c.kind === 'spell') {
+      ok = ui.hud.spells[c.s] <= 0;
+      aimed = SPELLS[ui.hud.spellIds[c.s]].radius > 0;
+    } else {
+      ok = (ui.hud.items[c.i] ?? 0) > 0;
+      aimed = true;
+    }
+    if (!ok) { audio.play('deny'); return; }
+    this.fpCast = { ...c, key };
+    if (!aimed) this.fpRelease();
+  }
+
+  private fpRelease() {
+    const c = this.fpCast;
+    this.fpCast = null;
+    if (!c || !this.fps.on) return;
+    if (c.kind === 'hskill') {
+      const sk = hudSkills()[c.i];
+      const p = sk?.targeted ? this.clampSkill(c.i, this.fpPoint(this.skillRange(c.i) || FP_CAST_R)) : { x: this.fps.x, z: this.fps.z };
+      this.send({ k: 'hskill', i: c.i, x: p.x, z: p.z });
+    } else {
+      const p = this.fpPoint(FP_CAST_R);
+      if (c.kind === 'spell') this.send({ k: 'spell', s: c.s, x: p.x, z: p.z });
+      else this.send({ k: 'item', i: c.i, x: p.x, z: p.z });
+      this.fx.ring(p.x, p.z, 1.2, 0xffffff, 0.35);
+      this.hands?.cast();
+    }
+  }
+
+  /** Ce que l'interface de la vue du héros annonce : élément à portée de main, sort en cours de visée. */
+  private syncFp(s: Snapshot) {
+    const fp = ui.fp, i = this.fpPropAhead(), c = this.fpCast;
+    const cast = !c ? '' : c.kind === 'hskill' ? hudSkills()[c.i]?.name ?? '' : c.kind === 'spell' ? spellText(ui.hud.spellIds[c.s]).name : ITEMS[c.i].name;
+    if (fp.cast !== cast) fp.cast = cast;
+    if (i < 0) { if (fp.use) fp.use = null; return; }
+    const p = this.map.props[i], info = PROP_INFO[p.kind], cd = i < s.propN ? s.propCd[i] : 0;
+    // un secret ne dit pas son nom : on l'invite seulement à être regardé
+    const secret = p.kind === PropKind.Secret;
+    const text = secret ? 'Regarder de plus près' : cd > 0 ? `Disponible dans ${Math.ceil(cd / TICK_RATE)} s` : info.act;
+    const cost = cd > 0 ? 0 : info.cost, ok = cd <= 0 && info.cost <= ui.hud.gold;
+    if (fp.use?.text !== text || fp.use.cost !== cost || fp.use.ok !== ok) fp.use = { text, cost, ok };
+  }
+
+  /** Élément de carte regardé de près (tonneau, camp, secret), ou -1. */
+  private fpPropAhead(): number {
+    const fps = this.fps, lx = Math.sin(fps.yaw), lz = Math.cos(fps.yaw), s = this.interp.latest;
+    let best = -1, bd = 3.4;
+    this.map.props.forEach((p, i) => {
+      const dx = p.x - fps.x, dz = p.z - fps.z, l = Math.hypot(dx, dz);
+      const st = s && i < s.propN ? s.propState[i] : 0;
+      if (l >= bd || (dx * lx + dz * lz) / (l || 1) < 0.72 || (p.kind === PropKind.Secret ? st === PROP_FOUND : st !== 0)) return;
+      bd = l; best = i;
+    });
+    return best;
+  }
+
+  private fpUse() {
+    const i = this.fpPropAhead();
+    if (i < 0) return;
+    if (this.map.props[i].kind === PropKind.Secret) {
+      this.send({ k: 'prop', i });
+      this.props.poke(i);
+    } else this.useProp(i);
+    this.hands?.cast();
   }
 
   private heroPos(): { x: number; z: number } | null {
@@ -543,24 +829,17 @@ export class GameClient {
       drag = null;
       pinch = null;
     };
-    /** vue du héros : regard libre en cours (clic gauche maintenu) */
-    let look: { id: number; x: number; y: number } | null = null;
     const canPan = (type: string) => type === 'touch' || this.mouse.button === 1 || this.mouse.button === 2 || (this.mouse.button === 0 && !this.targeting);
 
     on(c, 'pointerdown', (e) => {
       audio.unlock();
-      // vue du héros : clic gauche maintenu pour tourner la tête, clic droit comme en vue d'ensemble
-      // (se déplacer, attaquer l'ennemi visé) ; pendant la transition de sortie, les clics attendent
-      if (this.fpv || r.fp.blend > 0) {
-        if (!this.fpv) return;
-        if (e.button === 0) {
-          look = { id: e.pointerId, x: e.clientX, y: e.clientY };
-          this.fpLooking = true;
-          try { c.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
-          c.style.cursor = 'grabbing';
-        } else if (e.button === 2) this.fpOrder(e.clientX, e.clientY);
+      // vue du héros : tout passe par ses commandes ; pendant la transition de sortie, les clics attendent
+      if (this.fps.on) {
+        try { if (!this.fps.locked) c.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+        this.fps.pointerDown(e);
         return;
       }
+      if (r.fp.blend > 0) return;
       try { c.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       this.mouse.x = e.clientX;
@@ -597,19 +876,7 @@ export class GameClient {
     on(window, 'pointermove', (e) => {
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
-      if (look && look.id === e.pointerId) {
-        if (this.fpv) {
-          // le héros pivote avec le regard (le corps et la vue restent dans le même axe)
-          r.fpLook(e.clientX - look.x, e.clientY - look.y);
-          this.ents.heroLook.id = this.fpvUnit;
-          this.ents.heroLook.yaw = r.fp.yaw;
-          // clic droit pendant qu'on tourne la tête (boutons combinés : pas de nouveau pointerdown)
-          if (e.button === 2 && e.buttons & 2) this.fpOrder(e.clientX, e.clientY);
-        }
-        look.x = e.clientX;
-        look.y = e.clientY;
-        return;
-      }
+      if (this.fps.on) { this.fps.pointerMove(e); return; }
       const pt = pts.get(e.pointerId);
       if (!pt) return;
       pt.x = e.clientX;
@@ -636,13 +903,7 @@ export class GameClient {
       }
     });
     const up = (e: PointerEvent) => {
-      if (look && look.id === e.pointerId) {
-        look = null;
-        this.fpLooking = false;
-        c.style.cursor = '';
-        try { c.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ }
-        return;
-      }
+      if (this.fps.on) this.fps.pointerUp(e);
       const had = pts.delete(e.pointerId);
       if (!had) return;
       try { c.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ }
@@ -676,10 +937,17 @@ export class GameClient {
     };
     on(window, 'pointerup', up);
     on(window, 'pointercancel', up);
+    let back = 0, backT = 0;
     on(c, 'wheel', (e) => {
       e.preventDefault();
-      // vue du héros : reculer la molette en sort, le reste est ignoré
-      if (this.fpv || r.fp.blend > 0) { if (e.deltaY > 0) this.exitFirstPerson(); return; }
+      // vue du héros : reculer franchement la molette en sort (un cran de travers ne suffit pas)
+      if (this.fps.on || r.fp.blend > 0) {
+        const now = performance.now();
+        back = e.deltaY > 0 && now - backT < 400 ? back + e.deltaY : Math.max(0, e.deltaY);
+        backT = now;
+        if (back > 280) { back = 0; this.exitFirstPerson(); }
+        return;
+      }
       // pavé tactile (ctrl + molette = pincement) : pas plus fin ; souris : pas fixe
       const step = e.ctrlKey ? Math.max(-0.25, Math.min(0.25, e.deltaY * 0.01)) : Math.sign(e.deltaY) * 0.14;
       r.zoom(step, e.clientX, e.clientY);
@@ -696,10 +964,12 @@ export class GameClient {
     on(window, 'keyup', (e) => {
       if (e.key === 'Alt') keysHeld(false);
       this.keysDown.delete(e.code);
+      this.fps.keyUp(e.code);
     });
     on(window, 'blur', () => {
       keysHeld(false);
       this.keysDown.clear();
+      if (this.fps.on) this.fps.releaseAll();
     });
   }
 
@@ -712,6 +982,9 @@ export class GameClient {
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (ui.overlay === 'settings' && document.querySelector('[data-capturing]')) return;
+    if (this.fps.on) { this.fpKey(e); return; }
+    // coup d'œil à la carte : la même touche ramène au héros
+    if (this.fpBack === 'map' && e.code === keysFpv.map) { e.preventDefault(); if (!e.repeat) this.glance(); return; }
     const a = this.action(e.code);
     if (!a) return;
     if (a.startsWith('cam')) { this.keysDown.add(e.code); e.preventDefault(); return; }
@@ -724,8 +997,6 @@ export class GameClient {
     }
     e.preventDefault();
     audio.unlock();
-    // vue du héros : Échap en sort d'abord (le menu viendra à l'appui suivant)
-    if (a === 'menu' && this.fpv) { this.exitFirstPerson(); return; }
     switch (a) {
       case 'fpv': this.toggleFirstPerson(); break;
       case 'menu':
@@ -765,6 +1036,26 @@ export class GameClient {
       case 'debug': ui.debug.on = !ui.debug.on; break;
     }
     void ACTION_LABELS;
+  }
+
+  /** Clavier de la vue du héros : son propre jeu de touches ; Échap en sort (le menu viendra à l'appui suivant). */
+  private fpKey(e: KeyboardEvent) {
+    const menu = e.code === keys.menu;
+    if (ui.dialog) {
+      if (e.repeat || !(menu || e.code === keys.wave || e.code === keysFpv.wave)) return;
+      e.preventDefault();
+      if (menu) this.dialogDone(); else this.nextDialog();
+      return;
+    }
+    if (menu) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (ui.overlay) ui.overlay = null;
+      else if (ui.paused) { if (this.host.local) this.setPaused(false); else ui.paused = false; } else this.exitFirstPerson();
+      return;
+    }
+    if (e.code === keys.debug) { e.preventDefault(); ui.debug.on = !ui.debug.on; return; }
+    if (this.fps.keyDown(e)) e.preventDefault();
   }
 
   private selectHoveredTower() {
@@ -959,14 +1250,13 @@ export class GameClient {
     return true;
   }
 
-  /**
-   * Vue du héros : ordre au clic droit. S'il part (déplacement, attaque), le regard libre se relâche :
-   * le héros se tourne vers ce qu'on regardait et la vue le suit de nouveau.
-   */
-  private fpOrder(sx: number, sy: number) {
-    if (!this.rightClick(sx, sy)) return;
-    this.ents.heroLook.yaw = NaN;
-    this.r.fpFollow();
+  /** Vue du héros, clic droit : il se rend seul au point visé (ou attaque l'ennemi visé) ; une touche de marche reprend la main. */
+  fpOrder() {
+    if (this.fpCast) { this.fpCast = null; return; }
+    if (this.rightClick(this.r.width / 2, this.r.height / 2)) {
+      const b = this.heroBody();
+      if (b) this.fps.follow(b);
+    }
   }
 
   // ------------------------------------------------------------ boucle
@@ -1026,27 +1316,24 @@ export class GameClient {
     const f = this.interp.update(dt, paused || this.dialogPaused);
     const snap = this.interp.latest;
     if (!f || !snap) {
-      if (this.fpv) this.exitFirstPerson();
       r.firstPerson(dt, null);
       return;
     }
 
-    // vue du héros : elle se coupe d'elle-même dès qu'il faut regarder la carte (mort, visée, sélection, scène)
-    let eye: ReturnType<GameClient['heroEye']> = null;
-    if (this.fpv) {
-      eye = this.heroEye();
-      if (!eye || this.fpvBlocked() || this.targeting || ui.sel || ui.touch) { this.exitFirstPerson(); eye = null; }
-    }
-    if (eye) this.fpvUnit = eye.id;
-    r.firstPerson(dt, eye);
+    // vue du héros
+    r.firstPerson(dt, this.updateFirstPerson(dt, paused || this.dialogPaused));
     this.ents.hideUnit = r.fp.blend > 0.75 ? this.fpvUnit : -1;
-    // le héros s'est remis à marcher ou à se battre : la vue reprend son cap
-    if (r.fp.free && !this.fpLooking && Number.isNaN(this.ents.heroLook.yaw)) r.fpFollow();
+    this.updateHands(dt, snap, paused || this.dialogPaused);
+    this.fpHud.draw(dt, r.fp.blend > 0.5 && this.fps.on ? this.fps : null, f, this.world, this.you);
 
     // héros : type par unité
     for (let i = 0; i < snap.hCount; i++) {
       this.ents.heroTypeByUnit.set(snap.hUnit[i], snap.hType[i]);
       this.ents.heroWeaponByUnit.set(snap.hUnit[i], classLook(snap.hCls[i]).weapon);
+      // mené en première personne : son corps suit le regard de son joueur
+      const ui_ = f.unitIdx(snap.hUnit[i]);
+      if (ui_ >= 0 && f.uFlags[ui_] & UF_DRIVEN) this.ents.lookOf.set(snap.hUnit[i], fromHeading(snap.hLook[i]));
+      else this.ents.lookOf.delete(snap.hUnit[i]);
     }
     this.ents.you = this.you;
 
@@ -1068,6 +1355,7 @@ export class GameClient {
     const cam = r.camera;
     this.ents.cullOn = r.fp.blend > 0 || r.cam.dist < r.cam.fit * 0.85;
     if (this.ents.cullOn) this.ents.frustum.setFromProjectionMatrix(this.projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    cullPools(r.fp.blend > 0.75 ? r.lodView() : null, tuning().lodBias);
     this.ents.update(f, snap, dt, this.time, this.hoverSlot, selTower);
     r.setWeather(snap.rain, snap.night);
     // la pluie tombe autour de ce que l'on regarde : le centre de la vue, ou le héros vu de l'intérieur
@@ -1180,10 +1468,12 @@ export class GameClient {
   private updateHover() {
     // au tactile, il n'y a de survol que pendant qu'un doigt est posé
     // vue du héros : pas de survol de la carte (le regard porte vers l'horizon)
-    const p = (ui.touch && !this.mouse.down) || this.r.fp.blend > 0 ? null : this.r.pick(this.mouse.x, this.mouse.y);
-    this.hoverSlot = p ? this.slotAt(p.x, p.z) : -1;
-    this.hoverProp = p && !this.targeting && this.hoverSlot < 0 ? this.props.at(p.x, p.z, 0, this.interp.latest) : -1;
-    const t = this.targeting;
+    const cast = this.fps.on ? this.fpCast : null;
+    const p = cast ? this.fpPoint((cast.kind === 'hskill' && this.skillRange(cast.i)) || FP_CAST_R)
+      : (ui.touch && !this.mouse.down) || this.r.fp.blend > 0 ? null : this.r.pick(this.mouse.x, this.mouse.y);
+    this.hoverSlot = p && !cast ? this.slotAt(p.x, p.z) : -1;
+    this.hoverProp = p && !cast && !this.targeting && this.hoverSlot < 0 ? this.props.at(p.x, p.z, 0, this.interp.latest) : -1;
+    const t = cast ?? this.targeting;
     this.aimRing.visible = false;
     if (p && t && (t.kind === 'spell' || t.kind === 'hskill' || t.kind === 'item')) {
       let r = 2;
@@ -1546,9 +1836,7 @@ export class GameClient {
       he.dead = ui_ < 0 || (this.interp.frame.uFlags[ui_] & UF_DEAD) !== 0;
       he.hp = ui_ >= 0 ? this.interp.frame.uHp[ui_] : 0;
     }
-    if (ui.sel?.kind === 'enemy') {
-      // rien : instantané
-    }
+    if (this.fps.on) this.syncFp(s);
     // intensité musicale
     const f = this.interp.frame;
     let boss = false;
@@ -1642,6 +1930,7 @@ export class GameClient {
             p.x += (dx / l) * 0.75; p.z += (dz / l) * 0.75;
             p.y = 1.35;
           } else bowPos(p.x, p.z, tx, tz, p);
+          this.fpMuzzle(srcId, p);
         }
         const dist = Math.sqrt((tx - p.x) ** 2 + (tz - p.z) ** 2);
         if (kind === 3) {
@@ -2146,6 +2435,7 @@ export class GameClient {
             this.ents.slamTime[uid] = this.time;
             this.pendingFx.push({ tick, x: hx, z: hz, delay: 0.32, made: this.time });
           } else this.ents.castTime[uid] = this.time;
+          if (owner === this.you) { if (shot) this.hands?.loose(); else this.hands?.cast(SLAM_FX.has(sid) || SPIN_FX.has(sid)); }
           // sort ciblé : le héros se tourne vers le point visé
           if ((x - hx) ** 2 + (z - hz) ** 2 > 0.25) this.ents.aim(s.hUnit[hi], 0xffff, x, z, this.time, 0.9);
         }
@@ -2155,11 +2445,13 @@ export class GameClient {
           const more = kitWake(s.hCls[hi], s.hKit[hi], skill)?.mods.count ?? 0;
           if (sid === 'grenades') for (let k = 1; k <= 3 + more; k++) pts.push([hx + ((x - hx) * k) / (3 + more), hz + ((z - hz) * k) / (3 + more)]);
           else pts.push([x, z]);
+          const from = { x: hx, y: 1.5, z: hz };
+          this.fpMuzzle(owner, from);
           pts.forEach(([tx, tz], k) => {
             const d = Math.hypot(tx - hx, tz - hz);
             const fl = 0.3 + Math.min(0.35, d * 0.04);
             const t0 = tick + k * 2;
-            fx.addShot({ kind: throwKind, sx: hx, sy: 1.5, sz: hz, tx, ty: 0.15, tz, targetId: 0xffff, t0, dur: Math.max(2, Math.round(fl * TICK_RATE)), arc: throwKind === 12 || throwKind === 9 ? 1 + d * 0.18 : 0.4 + d * 0.06, x: hx, y: 1.5, z: hz });
+            fx.addShot({ kind: throwKind, sx: from.x, sy: from.y, sz: from.z, tx, ty: 0.15, tz, targetId: 0xffff, t0, dur: Math.max(2, Math.round(fl * TICK_RATE)), arc: throwKind === 12 || throwKind === 9 ? 1 + d * 0.18 : 0.4 + d * 0.06, x: from.x, y: from.y, z: from.z });
             this.pendingFx.push({ tick, x: tx, z: tz, delay: fl + (k * 2) / TICK_RATE, made: this.time });
           });
           audio.play('arrow', 0.8);
@@ -2167,6 +2459,7 @@ export class GameClient {
           // flèche perçante : trait lumineux et sillage de vent, depuis l'arc
           const dx = x - hx, dz = z - hz, l = Math.sqrt(dx * dx + dz * dz) || 1;
           const b = bowPos(hx, hz, x, z, this.tpos);
+          this.fpMuzzle(owner, b);
           const sx = b.x, sy = b.y, sz = b.z;
           const ex = hx + (dx / l) * 13, ez = hz + (dz / l) * 13;
           fx.beams.add(sx, sy, sz, ex, sy, ez, 0.35, 0.12, 0xc5e1a5);
@@ -2429,6 +2722,7 @@ export class GameClient {
     this.endPrologue();
     for (const d of this.disposers) d();
     this.host.dispose();
+    this.hands?.dispose();
     const scene = this.r.scene;
     for (const obj of [this.world.group, this.ents.group, this.fx.group, this.weather.group, this.props.group, this.rangeRing, this.hoverRing, this.aimRing, this.focusRing, this.rallyFlag]) { scene.remove(obj); forgetPools(obj); }
     scene.remove(this.birds.mesh);
@@ -2442,7 +2736,7 @@ export class GameClient {
     disposeTree(this.world.group);
     ui.sel = null;
     ui.dialog = null;
-    this.fpv = ui.fpv = false;
+    ui.fpv = false;
     this.r.resetFirstPerson();
   }
 }

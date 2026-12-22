@@ -522,6 +522,9 @@ classe ; trois rangs par compétence, un éveil au choix au troisième, techniqu
 veut, un don par voie ; en partie, une faveur au choix aux niveaux 2, 4, 6 et 8. À l'Atelier, sept bannières et une doctrine au
 choix aux rangs 3 et 5. Les anciennes sauvegardes sont converties et leurs points rendus.
 
+**Vue à la première personne refaite** : marche directe, mains et armes sculptées pour les sept armes, interface, manette et
+tactile (section 14).
+
 **Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis, les autres niveaux de tours,
 les mines et les campements, les secrets du Marais et de la Cendre, les projectiles, une partie des icônes de compétences. **Pas commencé** : les vrais
 squelettes et clips (section 5), le repère du pont (section 8).
@@ -627,8 +630,19 @@ vrai appareil » et donne la marche à suivre, ne les invente pas.
 
 ## 14. Vue à la première personne
 
-Aujourd'hui, la vue du héros est une **caméra de spectateur** : on tourne la tête en glissant la souris et on se déplace au
-clic droit. On veut une vraie vue à la première personne : **se déplacer avec ZQSD, regarder avec la souris, frapper au clic**.
+**Fait.** La vue du héros était une caméra de spectateur ; c'est maintenant une vraie vue à la première personne : **on se déplace
+avec ZQSD, on regarde avec la souris, on frappe au clic**. Le texte ci-dessous reste la règle à respecter quand on y touche.
+
+| Quoi | Où |
+|---|---|
+| Marche du héros, règles communes au jeu et à la prédiction | `shared/src/drive.ts`, `Hero.drive` dans `sim.ts`, commandes `hdir` et `hfree` |
+| Clavier, souris, manette, doigts, prédiction, caméra | `client/src/game/FirstPerson.ts` |
+| Mains et armes : modèles, poses et gestes | `art/models/mains.py`, `client/src/render/Hands.ts` |
+| Interface | `ui/VueHeros.svelte`, `game/FpHud.ts` (boussole, coups reçus, manche), règles `.fpv` et `.doigt` de `Hud.svelte` |
+| Détail de la foule et du décor vus de près | `cullPools` et `cullNear` dans `InstPool.ts` |
+
+**À vérifier sur de vrais appareils** : la fluidité, la sensibilité de la souris et des doigts, une manette, une partie en ligne avec
+de la latence. **Pas fait** : l'herbe plus dense autour du joueur, l'éclairage des mains par les torches la nuit.
 
 ### Commandes
 
@@ -679,14 +693,15 @@ clic droit. On veut une vraie vue à la première personne : **se déplacer avec
 ### Interface
 
 Une **étiquette de parchemin** en haut pour les vies, l'or et la vague ; en bas, le portrait et les compétences, réduits. Au
-centre, un point de visée qui rougit sur un ennemi à portée. Une **boussole** en haut signale les entrées, le château et les
+centre, un point de visée qui se resserre et se dore sur un ennemi à portée (le rouge est réservé aux coups reçus). Une **boussole** en haut signale les entrées, le château et les
 ennemis qui s'en approchent dans votre dos. Les dégâts reçus marquent le bord de l'écran du côté d'où ils viennent. Au
 premier passage, une seule consigne : « ZQSD pour marcher, la souris pour regarder, clic pour frapper ».
 
 ### Rendu à hauteur d'homme
 
-Le modèle complet sert à moins de 12 unités, la version légère au-delà ; l'herbe ne se densifie qu'autour du joueur ; le ciel, les
-collines et la brume existent (`Sky.ts`). Même budget que la vue d'ensemble : mesure la troisième scène de `bench`.
+Les personnages les plus proches gardent leur modèle complet, les autres passent en version légère, et la limite se resserre quand
+la foule grossit ; ce qui est hors de l'écran n'est pas dessiné. Le ciel, les collines et la brume existent (`Sky.ts`). Même budget
+que la vue d'ensemble : `pnpm bench -- --fp`.
 
 ### Terminé quand
 

@@ -57,7 +57,8 @@ export class Ambiance {
           float h = (p.y - 0.25) / uBox.y;
           vK = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.55, 1.0, h)) * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 1.7 + ph), 2.0));
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          mv.xy += position.xy * uSize * (0.6 + 0.9 * aSeed.w) * max(1.0, -mv.z * 0.032);
+          mv.xy += position.xy * uSize * (0.6 + 0.9 * aSeed.w) * max(1.0, -mv.z * 0.032) * min(1.0, -mv.z / 3.0);
+          vK *= smoothstep(0.4, 1.6, -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `

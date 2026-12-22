@@ -46,6 +46,7 @@ export class Castle {
     this.gate = new InstPool((body && model(K.portcullis)?.geo) ?? g.portcullis, 1, parent, settings.shadows);
     this.flagPool = new InstPool((body && model(K.flag)?.geo) ?? g.flag, g.flags.length, parent, false);
     this.flags = body ? g.flags.map(([x, y, z, k]) => [x, y - 0.43, z, k]) : g.flags;
+    this.body.cull = this.gate.cull = this.flagPool.cull = true;
     this.chimneys = g.chimneys;
     // façade (+z local) tournée vers la carte, à l'opposé de la direction d'entrée
     this.yaw = Math.atan2(-dx, -dz);

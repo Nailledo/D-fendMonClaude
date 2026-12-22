@@ -32,18 +32,24 @@ class Particles {
     const geo = new THREE.PlaneGeometry(2.1, 2.1);
     const m = new THREE.MeshBasicMaterial({ vertexColors: false, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true });
     m.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'varying vec2 vBall;\n' + shader.vertexShader.replace('#include <project_vertex>', /* glsl */ `
+      shader.vertexShader = 'varying vec2 vBall;\nvarying float vNear;\nvarying float vBig;\n' + shader.vertexShader.replace('#include <project_vertex>', /* glsl */ `
         vBall = position.xy;
         vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
-        mvPosition.xy += position.xy * instanceMatrix[0].x;
+        // vue du héros : un éclat tout proche ne grossit pas jusqu'à couvrir l'écran
+        mvPosition.xy += position.xy * instanceMatrix[0].x * min(1.0, -mvPosition.z / 4.5);
+        vNear = smoothstep(0.25, 1.1, -mvPosition.z);
+        // grosse à l'écran : une bouffée au bord fondu et au volume marqué, pas un disque plat
+        vBig = smoothstep(0.018, 0.06, instanceMatrix[0].x / max(4.5, -mvPosition.z));
         gl_Position = projectionMatrix * mvPosition;`);
-      shader.fragmentShader = 'varying vec2 vBall;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
+      shader.fragmentShader = 'varying vec2 vBall;\nvarying float vNear;\nvarying float vBig;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
         float ballR = length(vBall);
         if (ballR > 1.0) discard;
+        diffuseColor.a *= vNear;
         ${additive
           ? 'diffuseColor.a *= pow(1.0 - ballR, 0.8) * 1.25;'
-          : `diffuseColor.a *= 1.0 - smoothstep(0.80, 1.0, ballR);
-        outgoingLight *= 0.86 + 0.20 * clamp(vBall.y * 0.7 - vBall.x * 0.35, -1.0, 1.0);`}
+          : `diffuseColor.a *= (1.0 - smoothstep(mix(0.80, 0.30, vBig), 1.0, ballR)) * mix(1.0, 0.8, vBig);
+        float ballL = clamp(vBall.y * 0.7 - vBall.x * 0.35, -1.0, 1.0);
+        outgoingLight *= mix(0.86 + 0.20 * ballL, 0.98 + 0.42 * ballL, vBig);`}
         #include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => (additive ? 'ball-add' : 'ball');

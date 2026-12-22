@@ -6,6 +6,7 @@ export * from './mapgen';
 export * from './balance';
 export * from './waves';
 export * from './sim';
+export * from './drive';
 export * from './protocol';
 export * from './replay';
 export * from './preview';

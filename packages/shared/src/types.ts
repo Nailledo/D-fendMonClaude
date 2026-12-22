@@ -72,7 +72,11 @@ export type Command =
   | { k: 'speed'; v: 1 | 2 }
   /** faveur choisie (index de BOONS) parmi les deux proposées au héros */
   | { k: 'boon'; b: number }
-  | { k: 'gift'; to: number; amt: number };
+  | { k: 'gift'; to: number; amt: number }
+  /** vue à la première personne : marche, regard et attaque (voir packDrive) ; `e` : ennemi sous le point de visée */
+  | { k: 'hdir'; v: number; e?: number }
+  /** fin de la conduite directe : le héros reprend ses automatismes */
+  | { k: 'hfree' };
 
 export const enum GameState {
   Waiting = 0,

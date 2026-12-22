@@ -135,6 +135,23 @@ class AudioEngine {
         this.noise(t, 0.08, 0.18 * vol, 'bandpass', 4000 * r, 1500, o, 2);
         this.tone('sine', 900 * r, 320, t, 0.08, 0.05 * vol, o);
         break;
+      // première personne : lame qui fend l'air, coup qui porte, coup reçu, pas dans l'herbe
+      case 'swing':
+        this.noise(t, 0.16, 0.13 * vol, 'bandpass', 700 * r, 2600 * r, o, 1.6);
+        break;
+      case 'slash':
+        this.noise(t, 0.09, 0.2 * vol, 'bandpass', 3400 * r, 900, o, 1.4);
+        this.tone('triangle', 210 * r, 70, t, 0.12, 0.16 * vol, o);
+        this.tone('square', 1500 * r, 900, t, 0.05, 0.018 * vol, o);
+        break;
+      case 'hurt':
+        this.tone('sine', 150 * r, 55, t, 0.18, 0.2 * vol, o);
+        this.noise(t, 0.08, 0.12 * vol, 'lowpass', 900, 200, o);
+        break;
+      case 'step':
+        this.noise(t, 0.055, 0.05 * vol, 'bandpass', 420 * r, 190, o, 0.9);
+        this.noise(t + 0.02, 0.05, 0.018 * vol, 'highpass', 2600 * r, 1800, o);
+        break;
       case 'bolt':
         this.tone('triangle', 380 * r, 1300, t, 0.18, 0.12 * vol, o, true);
         this.tone('sine', 1200 * r, 2400, t + 0.02, 0.12, 0.04 * vol, o, true);

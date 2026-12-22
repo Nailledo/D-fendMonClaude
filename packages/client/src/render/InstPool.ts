@@ -60,8 +60,30 @@ export function applyLods(ppu: number, bias = 1, view: { camera: THREE.Perspecti
   // hystérésis : on ne repasse au niveau supérieur qu'avec une marge (pas de clignotement en zoomant)
   if (want < globalLod && p < [72, 34][want] * 1.12) return globalLod;
   globalLod = want;
-  for (const pool of withLods) pool.setLod(globalLod);
+  for (const pool of withLods) if (!(near.on && (pool.cull || pool.held))) pool.setLod(globalLod);
   return globalLod;
+}
+
+/**
+ * Vue du héros : triangles accordés, par modèle, aux personnages les plus proches, et à toute la foule.
+ * Quand la foule dépasse sa part, la première limite se resserre d'elle-même (`near.k`), puis se relâche.
+ */
+const FULL = 20_000, CROWD = 90_000;
+const ppus = new Float32Array(4096), top: number[] = [];
+/** Vue du héros : la foule est partout, à des distances très différentes. Chaque lot n'y garde que ce qui est à l'écran. */
+const near = { on: false, eye: new THREE.Vector3(), ppu: 0, frustum: new THREE.Frustum(), k: 1, sum: 0 };
+/** À appeler avant de remplir les lots ; `view` null : vue d'ensemble, tout est dessiné au même niveau de détail. */
+export function cullPools(view: { camera: THREE.PerspectiveCamera; height: number } | null, bias = 1) {
+  near.on = !!view;
+  if (!view) { near.k = 1; near.sum = 0; return; }
+  if (near.sum > CROWD) near.k = Math.max(0.15, near.k * Math.max(0.5, CROWD / near.sum));
+  else if (near.sum < CROWD * 0.7) near.k = Math.min(1, near.k * 1.02);
+  near.sum = 0;
+  const c = view.camera;
+  c.updateMatrixWorld();
+  near.eye.copy(c.position);
+  near.ppu = (view.height * bias) / (2 * Math.tan((c.fov * Math.PI) / 360));
+  near.frustum.setFromProjectionMatrix(_view.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
 }
 
 /** Oublie les lots rattachés à `root` (scène quittée), pour qu'ils ne restent pas en mémoire. */
@@ -102,6 +124,12 @@ export class InstPool {
   lodMin = 0;
   /** niveau maximal (0 : toujours complet, seule l'ombre est allégée) */
   lodMax = 2;
+  /** lot refait à chaque image : trié dans la vue du héros (voir `cullPools`) */
+  cull = false;
+  /** part de détail gardée quand la foule grossit : les bâtiments, rares et grands à l'écran, en gardent plus */
+  fine = 0;
+  /** niveau de détail choisi par le décor dans la vue du héros */
+  held = false;
 
   constructor(private src: THREE.BufferGeometry, cap: number, private parent: THREE.Object3D, private shadow = true, private map: THREE.Texture | null = null) {
     this.lods = (src.userData.lods as THREE.BufferAttribute[] | undefined) ?? null;
@@ -255,7 +283,87 @@ export class InstPool {
     this.team[o + 2] = (hex & 255) / 255;
   }
 
+  /** vue du héros : le gros de la foule, en modèle allégé (les plus proches restent dans le lot principal) */
+  private rest: InstPool | null = null;
+
+  private copy(i: number, to: InstPool, j: number) {
+    for (let k = 0; k < 16; k++) to.mat[j * 16 + k] = this.mat[i * 16 + k];
+    for (let k = 0; k < 4; k++) {
+      to.anim[j * 4 + k] = this.anim[i * 4 + k];
+      to.tint[j * 4 + k] = this.tint[i * 4 + k];
+      to.pose[j * 4 + k] = this.pose[i * 4 + k];
+    }
+    for (let k = 0; k < 3; k++) {
+      to.team[j * 3 + k] = this.team[i * 3 + k];
+      to.skin[j * 3 + k] = this.skin[i * 3 + k];
+    }
+  }
+
+  /**
+   * Vue du héros : ne garde que ce qui est à l'écran (ombre comprise). Les plus proches gardent leur modèle complet,
+   * dans la limite de FULL triangles ; les autres passent dans un second lot, d'autant plus léger qu'ils sont nombreux.
+   */
+  private cullNear() {
+    if (!this.src.boundingSphere) this.src.computeBoundingSphere();
+    const bs = this.src.boundingSphere!, m = this.mat, lods = this.lods && this.lods.length > 1 && this.lodMax > 0 ? this.lods : null;
+    let n = 0;
+    for (let i = 0; i < this.count; i++) {
+      const o = i * 16, s = Math.hypot(m[o + 4], m[o + 5], m[o + 6]);
+      _ball.center.set(m[o + 12], m[o + 13] + bs.center.y * s, m[o + 14]);
+      _ball.radius = bs.radius * s + 1.2;
+      if (!near.frustum.intersectsSphere(_ball)) continue;
+      if (n !== i) this.copy(i, this, n);
+      // pixels par unité du modèle : la taille à laquelle on le voit
+      ppus[n++] = (near.ppu * s) / Math.max(0.5, _ball.center.distanceTo(near.eye));
+    }
+    this.count = n;
+    if (!lods || !n) { this.rest?.hide(); return; }
+    // les plus grands à l'écran d'abord
+    const part = FULL * Math.max(near.k, this.fine);
+    const full = Math.max(1, Math.floor(part / (lods[0].count / 3)));
+    let cut = 60;
+    if (n > full) {
+      top.length = 0;
+      for (let i = 0; i < n; i++) top.push(ppus[i]);
+      cut = Math.max(cut, top.sort((a, b) => b - a)[full - 1]);
+    }
+    let k = 0;
+    // à distance égale, les premiers venus : jamais plus de `full` modèles complets
+    for (let i = 0; i < n; i++) if (ppus[i] >= cut && k < full) { k++; ppus[i] = Infinity; }
+    this.use(0);
+    if (k === n) { this.rest?.hide(); return; }
+    const r = (this.rest ??= new InstPool(this.src, this.cap, this.parent, this.shadow, this.map));
+    withLods.delete(r);
+    if (r.cap < this.cap) r.alloc(this.cap);
+    r.begin();
+    let j = 0, best = 0;
+    for (let i = 0; i < n; i++) {
+      if (ppus[i] === Infinity) { if (j !== i) this.copy(i, this, j); j++; } else { best = Math.max(best, ppus[i]); this.copy(i, r, r.count++); }
+    }
+    this.count = j;
+    const light = (lods[1].count / 3) * r.count > part * (r.lod === 1 ? 1.15 : 1);
+    r.use(best > 34 && !light ? 1 : 2);
+    r.end();
+  }
+
+  private weigh() { near.sum += (this.count * (this.geo.index?.count ?? this.geo.attributes.position.count)) / 3; }
+
+  private hide() { this.mesh.count = 0; this.mesh.visible = false; }
+
+  /** Impose un niveau de détail. */
+  use(l: number) {
+    if (!this.lods) return;
+    const lv = Math.min(l, this.lods.length - 1);
+    if (lv === this.lod && this.geo.index === this.lods[lv]) return;
+    this.lod = lv;
+    this.geo.setIndex(this.lods[lv]);
+  }
+
   end() {
+    if (this.cull) {
+      if (near.on) { this.cullNear(); this.weigh(); if (this.rest?.mesh.visible) this.rest.weigh(); }
+      else if (this.rest?.mesh.visible) { this.rest.hide(); if (this.lods) this.setLod(globalLod); }
+    }
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
     if (this.count === 0) return;
@@ -270,6 +378,7 @@ export class InstPool {
   }
 
   dispose() {
+    this.rest?.dispose();
     withLods.delete(this);
     this.parent.remove(this.mesh);
     this.geo.dispose();
@@ -288,7 +397,7 @@ const _ball = new THREE.Sphere();
 const seen = { pos: new THREE.Vector3(1e9, 0, 0), rot: new THREE.Quaternion(), proj: new THREE.Matrix4(), low: false };
 
 function sortDecor(cam: THREE.PerspectiveCamera, height: number, bias: number) {
-  const low = globalLod === 0;
+  const low = near.on || globalLod === 0;
   const still = low === seen.low && seen.pos.distanceToSquared(cam.position) < 2.25 && Math.abs(seen.rot.dot(cam.quaternion)) > 0.9998 && seen.proj.equals(cam.projectionMatrix);
   if (!still) {
     seen.pos.copy(cam.position);
@@ -314,9 +423,11 @@ class StaticDecor {
   /** jamais trié depuis sa création */
   fresh = true;
 
-  constructor(private geo: THREE.BufferGeometry, private items: DecorItem[], private parent: THREE.Object3D, private shadow: boolean, private map: THREE.Texture | null) {
+  /** `big` : grand modèle unique, vu en détail d'autant plus loin (0 : décor ordinaire) */
+  constructor(private geo: THREE.BufferGeometry, private items: DecorItem[], private parent: THREE.Object3D, private shadow: boolean, private map: THREE.Texture | null, private big = 0) {
     this.near = this.pool();
-    this.near.lodShift = 1; // le décor est nombreux et de formes simples : un niveau plus léger que les personnages
+    if (!big) this.near.lodShift = 1; // le décor est nombreux et de formes simples : un niveau plus léger que les personnages
+    this.near.held = true;
     this.fill(() => this.near);
     decors.add(this);
   }
@@ -339,6 +450,8 @@ class StaticDecor {
   /** `max2` : carré de la distance jusqu'à laquelle le modèle complet se voit. */
   sort(eye: THREE.Vector3, max2: number) {
     this.fresh = false;
+    if (near.on) this.near.use(0);
+    if (this.big) max2 *= this.big * this.big;
     if (max2 < Infinity && !this.far && this.geo.userData.lods) { this.far = this.pool(); this.far.lodMin = 2; this.far.setLod(2); }
     this.fill((it) => {
       // 3,5 : taille d'un grand arbre et de son ombre ; 2,5 : trajet de la caméra avant le prochain tri
@@ -350,6 +463,6 @@ class StaticDecor {
   }
 }
 
-export function staticInstances(geo: THREE.BufferGeometry, items: DecorItem[], parent: THREE.Object3D, shadow: boolean, map: THREE.Texture | null = null) {
-  return new StaticDecor(geo, items, parent, shadow, map);
+export function staticInstances(geo: THREE.BufferGeometry, items: DecorItem[], parent: THREE.Object3D, shadow: boolean, map: THREE.Texture | null = null, big = 0) {
+  return new StaticDecor(geo, items, parent, shadow, map, big);
 }

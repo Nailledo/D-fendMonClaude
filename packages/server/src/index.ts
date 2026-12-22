@@ -46,6 +46,8 @@ const validator = new Validator();
 const tickets = new Tickets(env.SCORE_SECRET);
 if (!env.SCORE_SECRET && LOG !== 'silent') console.log('SCORE_SECRET absent : clé de signature aléatoire (les tickets en cours sont perdus au redémarrage).');
 
+/** journal d'une partie de survie : la marche en première personne envoie plusieurs ordres par seconde */
+const SCORE_BODY = 5_000_000, LOG_MAX = 100_000;
 const scoreLimit = new RateLimiter(3, 60_000);
 const seedLimit = new RateLimiter(6, 10 * 60_000);
 setInterval(() => {
@@ -135,14 +137,14 @@ async function handleScore(req: IncomingMessage, res: ServerResponse) {
   if (validator.full) return json(req, res, 503, { ok: false, error: 'serveur occupé, réessayez dans une minute' });
   let body: { cfg: GameConfig; log: LoggedCmd[]; claimed: number; ticket: string };
   try {
-    body = JSON.parse(await readBody(req, 2_000_000));
+    body = JSON.parse(await readBody(req, SCORE_BODY));
   } catch {
     return json(req, res, 400, { ok: false, error: 'requête invalide' });
   }
   const cfg = body?.cfg;
   if (
     !cfg || cfg.mode !== 'survival' || !SURVIVAL_MAPS.includes(cfg.mapId) || !Array.isArray(cfg.players) || cfg.players.length !== 1 ||
-    !HERO_IDS.includes(cfg.players[0]?.hero as HeroId) || !Array.isArray(body.log) || body.log.length > 60_000
+    !HERO_IDS.includes(cfg.players[0]?.hero as HeroId) || !Array.isArray(body.log) || body.log.length > LOG_MAX
   ) {
     return json(req, res, 400, { ok: false, error: 'partie invalide' });
   }

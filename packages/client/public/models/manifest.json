@@ -739,6 +739,150 @@
    "height": 6.29,
    "tris": 19206,
    "blender": true
+  },
+  "hands:1:poing": {
+   "file": "hands-1-poing.glb",
+   "height": 0.099,
+   "tris": 2994,
+   "blender": true
+  },
+  "hands:2:poing": {
+   "file": "hands-2-poing.glb",
+   "height": 0.101,
+   "tris": 2998,
+   "blender": true
+  },
+  "hands:3:poing": {
+   "file": "hands-3-poing.glb",
+   "height": 0.099,
+   "tris": 2994,
+   "blender": true
+  },
+  "hands:4:poing": {
+   "file": "hands-4-poing.glb",
+   "height": 0.097,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:5:poing": {
+   "file": "hands-5-poing.glb",
+   "height": 0.097,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:6:poing": {
+   "file": "hands-6-poing.glb",
+   "height": 0.099,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:7:poing": {
+   "file": "hands-7-poing.glb",
+   "height": 0.097,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:1:libre": {
+   "file": "hands-1-libre.glb",
+   "height": 0.039,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:2:libre": {
+   "file": "hands-2-libre.glb",
+   "height": 0.042,
+   "tris": 2998,
+   "blender": true
+  },
+  "hands:3:libre": {
+   "file": "hands-3-libre.glb",
+   "height": 0.039,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:4:libre": {
+   "file": "hands-4-libre.glb",
+   "height": 0.037,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:5:libre": {
+   "file": "hands-5-libre.glb",
+   "height": 0.037,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:6:libre": {
+   "file": "hands-6-libre.glb",
+   "height": 0.039,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:7:libre": {
+   "file": "hands-7-libre.glb",
+   "height": 0.037,
+   "tris": 3000,
+   "blender": true
+  },
+  "hands:arc": {
+   "file": "hands-arc.glb",
+   "height": 0.513,
+   "tris": 5198,
+   "blender": true
+  },
+  "hands:fleche": {
+   "file": "hands-fleche.glb",
+   "height": 0.033,
+   "tris": 1498,
+   "blender": true
+  },
+  "hands:1:bras": {
+   "file": "hands-1-bras.glb",
+   "height": 0.099,
+   "tris": 4196,
+   "blender": true
+  },
+  "hands:2:bras": {
+   "file": "hands-2-bras.glb",
+   "height": 0.082,
+   "tris": 4198,
+   "blender": true
+  },
+  "hands:3:bras": {
+   "file": "hands-3-bras.glb",
+   "height": 0.1,
+   "tris": 4192,
+   "blender": true
+  },
+  "hands:4:bras": {
+   "file": "hands-4-bras.glb",
+   "height": 0.144,
+   "tris": 4196,
+   "blender": true
+  },
+  "hands:5:bras": {
+   "file": "hands-5-bras.glb",
+   "height": 0.108,
+   "tris": 4194,
+   "blender": true
+  },
+  "hands:6:bras": {
+   "file": "hands-6-bras.glb",
+   "height": 0.099,
+   "tris": 4198,
+   "blender": true
+  },
+  "hands:7:bras": {
+   "file": "hands-7-bras.glb",
+   "height": 0.088,
+   "tris": 4196,
+   "blender": true
+  },
+  "hands:bouclier": {
+   "file": "hands-bouclier.glb",
+   "height": 0.341,
+   "tris": 6492,
+   "blender": true
   }
  }
 }

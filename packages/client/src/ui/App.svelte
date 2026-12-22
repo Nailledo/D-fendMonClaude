@@ -40,14 +40,16 @@
 
 <Loading />
 
-<div class="toasts" class:boss={ui.screen === 'game' && ui.hud.boss.on}>
+<div class="toasts" class:boss={ui.screen === 'game' && ui.hud.boss.on} class:vue={ui.fpv && ui.touch}>
   {#each ui.toasts as t (t.id)}
-    <div class="toast {t.kind}">{t.text}</div>
+    <div class="toast {t.kind}">{t.text}{#if t.n > 1}<b>&nbsp;×{t.n}</b>{/if}</div>
   {/each}
 </div>
 
 <style>
   .toasts { position: fixed; top: calc(76px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; z-index: 60; width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+  .toasts.vue { top: calc(98px + env(safe-area-inset-top, 0px)); }
+  @media (max-width: 640px) { .toasts.vue { top: calc(160px + env(safe-area-inset-top, 0px)); } }
   .toast { padding: 6px 20px 8px; color: var(--ink); border: 0 solid transparent; border-image: var(--etiquette) 60 fill / 18px 22px / 7px 8px stretch; font-weight: 800; line-height: 1.3; animation: pop 0.22s ease; text-align: center; text-wrap: balance; }
   .toast.warn { border-image-source: url('/ui/etiquette-kraft.webp'); }
   .toast.danger { color: var(--bad); }

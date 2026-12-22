@@ -1,5 +1,5 @@
 """Catalogue : clé du manifeste → fonction qui décrit le modèle."""
-from . import accessoires, armes, biomes, decor, ennemis, heros, lieux, soldats, tours
+from . import accessoires, armes, biomes, decor, ennemis, heros, lieux, mains, soldats, tours
 
 CATALOGUE = {
     'hero:samuel': heros.samuel,
@@ -35,4 +35,9 @@ CATALOGUE = {
     'castle:portcullis': lieux.herse, 'castle:flag': lieux.drapeau,
     'prop:poudre': accessoires.poudre, 'prop:camp': accessoires.camp, 'prop:mouton': accessoires.mouton,
     'prop:epee': accessoires.epee_rocher, 'prop:puits': accessoires.puits, 'prop:torche': accessoires.torche,
+    # première personne : poing sur un manche, main libre et avant-bras, une tenue par arme (voir WEAPON_KINDS dans le jeu)
+    **{f'hands:{k}:poing': (lambda k=k: mains.fermee(k)) for k in range(1, 8)},
+    **{f'hands:{k}:libre': (lambda k=k: mains.ouverte(k)) for k in range(1, 8)},
+    **{f'hands:{k}:bras': (lambda k=k: mains.avant_bras(k)) for k in range(1, 8)},
+    'hands:arc': mains.arc, 'hands:fleche': mains.fleche, 'hands:bouclier': mains.bouclier,
 }
