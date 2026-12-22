@@ -92,6 +92,7 @@ Raccourcis par défaut (disposition AZERTY, tous modifiables dans *Paramètres >
 | Action | Touche |
 |---|---|
 | Héros / compétences / ultime | `H` / `A`, `Z` / `R` |
+| Prendre la faveur de gauche / de droite | `Q` / `E` |
 | Météores / renforts | `1` / `2` |
 | Construire archers, caserne, mages, artillerie | `W`, `X`, `C`, `V` |
 | Améliorer / vendre / ralliement | `U` / `S` / `D` |

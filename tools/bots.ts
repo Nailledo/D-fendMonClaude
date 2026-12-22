@@ -1,6 +1,6 @@
 /** Bots d'équilibrage partagés par balance.ts et tune.ts. */
 import {
-  CORE, CORE_COST, CORE_RANKS, ENEMIES, FAMILIES, GameState, LEVELS, NODE_COUNT, ROUTE_LEN, SKILL_UNLOCK, Sim, TOWERS, classNodes, CLASSES, nodeOpen, routeNode,
+  ENEMIES, FAMILIES, GameState, LEVELS, ROUTE_COUNT, SKILL_UNLOCK, Sim, TOWERS, WILL_NODE, emptyBuild, fitLoadout, nextCost, nodeOpen, routeNode,
   type Difficulty, type GameConfig, type HeroBuild, type HeroId,
 } from '../packages/shared/src/index';
 
@@ -11,21 +11,24 @@ const HEROES: HeroId[] = ['samuel', 'lyra', 'brom', 'nox'];
 export const BOT_CLASSES: [number, number][] = [[0, 0], [2, 1], [5, 1], [4, 1]];
 
 /**
- * Arbre d'un bot qui a dépensé `points` comme un joueur appliqué : la classe, une route entière (ultime compris), puis les fondamentaux.
+ * Page d'un bot qui a dépensé `points` comme un joueur appliqué : la maîtrise, sa voie (technique, passifs, ultime, puis les rangs),
+ * la volonté, puis les deux autres voies.
  * On suppose 2 points par niveau terminé avant celui qu'on joue (victoire + Vétéran), plus la victoire en Normal du niveau joué.
  */
 export function botBuild(cls: number, route: number, points: number): HeroBuild {
-  const b: HeroBuild = { cls, r: Array(NODE_COUNT).fill(0), core: CORE.map(() => 0) };
-  const nodes = classNodes(CLASSES[cls]);
-  const order = [0, ...Array.from({ length: ROUTE_LEN }, (_, k) => routeNode(route, k))];
-  for (const i of order) {
-    while (nodeOpen(b, cls, i) && points >= nodes[i].cost) { b.r[i]++; points -= nodes[i].cost; }
-  }
-  for (let k = 0; points >= CORE_COST; k = (k + 1) % CORE.length) {
-    if (b.core.every((r) => r >= CORE_RANKS)) break;
-    if (b.core[k] < CORE_RANKS) { b.core[k]++; points -= CORE_COST; }
-  }
-  return b;
+  const b = emptyBuild(cls);
+  const up = (i: number, to: number) => {
+    while (b.r[i] < to && nodeOpen(b, i) && points >= nextCost(b, i)) { points -= nextCost(b, i); b.r[i]++; }
+  };
+  const voie = (j: number) => { up(routeNode(j, 0), 2); up(routeNode(j, 1), 1); up(routeNode(j, 2), 1); up(routeNode(j, 3), 1); up(routeNode(j, 0), 3); up(routeNode(j, 3), 3); };
+  up(0, 1);
+  voie(route);
+  up(0, 3);
+  up(WILL_NODE, 1);
+  for (let k = 1; k < ROUTE_COUNT; k++) voie((route + k) % ROUTE_COUNT);
+  up(WILL_NODE, 1);
+  b.tech = b.ult = route;
+  return fitLoadout(b);
 }
 const monoFam = (s: Strategy) => (s.startsWith('mono') ? Number(s[4]) : -1);
 
@@ -75,9 +78,10 @@ export function runBot(sim: Sim, strat: Strategy, n: number) {
       }
       // compétences du héros
       const h = sim.heroes.find((h) => h.owner === p.id);
+      if (h?.offers.length) sim.apply(p.id, { k: 'boon', b: h.offers[0][0] });
       if (h && !h.u.dead && sim.enemies.length) {
         const e = sim.enemies.reduce((a, b) => (b.dist > a.dist ? b : a));
-        for (const i of [0, 1, 2] as const) if (h.cds[i] === 0 && h.skills[i] && h.level >= SKILL_UNLOCK[i]) sim.apply(p.id, { k: 'hskill', i, x: e.x, z: e.z });
+        for (const i of [0, 1, 2] as const) if (h.cds[i] === 0 && h.level >= SKILL_UNLOCK[i]) sim.apply(p.id, { k: 'hskill', i, x: e.x, z: e.z });
       }
     }
   }

@@ -35,7 +35,7 @@ export interface PlayerInfo {
   tree?: number[];
   /** objets de boutique emportés (stock par objet) */
   items?: number[];
-  /** arbre du héros : classe et nœuds (voir data/classes) */
+  /** page de l'arbre du héros : classe, nœuds et équipement (voir data/classes) */
   build?: HeroBuild;
   /** les deux sorts généraux emportés (index de SPELLS, distincts) ; défaut : météores et renforts */
   spells?: [number, number];
@@ -70,6 +70,8 @@ export type Command =
   | { k: 'campRally'; i: number; x: number; z: number }
   | { k: 'wave' }
   | { k: 'speed'; v: 1 | 2 }
+  /** faveur choisie (index de BOONS) parmi les deux proposées au héros */
+  | { k: 'boon'; b: number }
   | { k: 'gift'; to: number; amt: number };
 
 export const enum GameState {

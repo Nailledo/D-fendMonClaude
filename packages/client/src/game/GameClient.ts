@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import {
-  AVENTURIER, CAMP_RALLY_R, CLASSES, ENEMIES, skinIndex, bossPhase, NIGHT_RANGE, TORCH_R, Ev, FAMILIES, HERO_RESPAWN_S, ITEMS, Item, perksOf, survivalStars, FIRE_HERO_ARROW, FIRE_HERO_BOLT, FIRE_METEOR, FIRE_TURRET, GameState, Impact,
+  AVENTURIER, BOONS, BOON_LEVELS, CAMP_RALLY_R, CLASSES, ENEMIES, skinIndex, bossPhase, NIGHT_RANGE, TORCH_R, Ev, FAMILIES, HERO_RESPAWN_S, ITEMS, Item, perksOf, survivalStars, FIRE_HERO_ARROW, FIRE_HERO_BOLT, FIRE_METEOR, FIRE_TURRET, GameState, Impact,
   LEVEL_SPEC_A, MUTATIONS, PF_ACTIVE, PF_CONNECTED, PF_SPEED2, PLAYER_COLORS, SPELLS, sanitizeSpells, Src, TICK_RATE, TOWERS, UF_DEAD, UF_FOCUS,
-  ET_FLEEING, ET_REVEALED, PROP_FOUND, PROP_INFO, PropKind, SECRETS, SECRET_TOTAL, PRIO_NAMES, SHOOTERS, SKILL_UNLOCK, TRAITS, Trait, kitSkills, classLook, heroPoints, buildRuntimeMap, campAura, type Command, type GameConfig, type RuntimeMap, type Snapshot,
+  ET_FLEEING, ET_REVEALED, PROP_FOUND, PROP_INFO, PropKind, SECRETS, SECRET_TOTAL, PRIO_NAMES, SHOOTERS, SKILL_UNLOCK, TRAITS, Trait, kitSkills, kitWake, classLook, heroPoints, buildRuntimeMap, campAura, type Command, type GameConfig, type RuntimeMap, type Snapshot,
 } from '@dfend/shared';
 import { audio } from '../audio/Audio';
 import { Entities } from '../render/Entities';
@@ -375,6 +375,12 @@ export class GameClient {
     ui.hud.targeting = sk.name + (ui.touch ? ' : touchez la carte' : ' : cliquez sur la carte');
   }
 
+  /** Prend la faveur de gauche (0) ou de droite (1) parmi les deux proposées. */
+  takeBoon(k: 0 | 1) {
+    const o = ui.hud.hero.offer;
+    if (o) this.send({ k: 'boon', b: k ? o & 15 : o >> 4 });
+  }
+
   selectHero() {
     const hp = this.heroPos();
     if (!hp) return;
@@ -468,7 +474,7 @@ export class GameClient {
   }
 
   private perkCache = new Map<number, ReturnType<typeof perksOf>>();
-  /** Bonus de l'arbre de compétences d'un joueur de la partie. */
+  /** Bonus des bannières d'un joueur de la partie. */
   private perksFor(pid: number) {
     let p = this.perkCache.get(pid);
     if (!p) { p = perksOf(this.cfg.players.find((q) => q.id === pid)?.tree); this.perkCache.set(pid, p); }
@@ -732,6 +738,8 @@ export class GameClient {
       case 'skill1': this.heroSkill(0); break;
       case 'skill2': this.heroSkill(1); break;
       case 'ult': this.heroSkill(2); break;
+      case 'boon1': this.takeBoon(0); break;
+      case 'boon2': this.takeBoon(1); break;
       case 'spell1': this.castSpell(0); break;
       case 'spell2': this.castSpell(1); break;
       case 'buildArcher': case 'buildBarracks': case 'buildMage': case 'buildArtillery': case 'buildMine': case 'buildCamp': {
@@ -1234,7 +1242,7 @@ export class GameClient {
       if (snap.tLevel[ti] !== s.level || (snap.tSk[ti] & 15) !== s.sk?.[0] || snap.tSk[ti] >> 4 !== s.sk?.[1] || snap.tOwner[ti] !== s.owner || snap.tPrio[ti] !== s.prio) this.selectTowerIndex(ti);
       const fam = FAMILIES[snap.tFam[ti]];
       const lvl = TOWERS[fam][snap.tLevel[ti]];
-      // bonus de portée de l'arbre de compétences du propriétaire de la tour
+      // bonus de portée des bannières du propriétaire de la tour
       // (+ bonus du meilleur campement voisin ; un campement montre sa zone d'influence)
       const aura = fam === 'camp' ? 0 : this.auraAt(snap, ti).range;
       const opk = this.perksFor(snap.tOwner[ti]);
@@ -1524,11 +1532,15 @@ export class GameClient {
       he.type = s.hType[hi];
       he.cls = s.hCls[hi];
       he.kit = s.hKit[hi];
+      he.boons = s.hBoons[hi];
+      he.offer = s.hOffer[hi];
       he.level = s.hLevel[hi];
       he.xp = s.hXp[hi];
       he.cds[0] = Math.ceil(s.hCd[hi * 3] / TICK_RATE);
       he.cds[1] = Math.ceil(s.hCd[hi * 3 + 1] / TICK_RATE);
       he.cds[2] = Math.ceil(s.hCd[hi * 3 + 2] / TICK_RATE);
+      // recharge complète, bonus compris : la valeur lue juste après le lancer
+      for (let k = 0; k < 3; k++) he.cdMax[k] = he.cds[k] === 0 ? 0 : Math.max(he.cdMax[k], he.cds[k]);
       he.respawn = Math.ceil(s.hRespawn[hi] / TICK_RATE);
       const ui_ = this.interp.frame.unitIdx(s.hUnit[hi]);
       he.dead = ui_ < 0 || (this.interp.frame.uFlags[ui_] & UF_DEAD) !== 0;
@@ -1688,7 +1700,7 @@ export class GameClient {
           if (pd) { this.deferredFx.push({ at: tick + pd.delay * TICK_RATE, tick, ev: ev.slice() }); break; }
         }
         const [, kind, x, z, r10] = ev;
-        // zones durables des compétences de route : rayon ×10 + durée (s) ×1000
+        // zones durables des compétences de voie : rayon ×10 + durée (s) ×1000
         const long = kind >= Impact.Cyclone && kind <= Impact.Blades;
         const rad = (long ? r10 % 1000 : r10) / 10;
         const dur = long ? Math.floor(r10 / 1000) : 0;
@@ -2140,7 +2152,8 @@ export class GameClient {
         if (throwKind !== undefined) {
           // bombe, grenades, fioles, sorts lancés : l'objet part de la main et retombe sur la cible
           const pts: [number, number][] = [];
-          if (sid === 'grenades') for (let k = 1; k <= 3; k++) pts.push([hx + ((x - hx) * k) / 3, hz + ((z - hz) * k) / 3]);
+          const more = kitWake(s.hCls[hi], s.hKit[hi], skill)?.mods.count ?? 0;
+          if (sid === 'grenades') for (let k = 1; k <= 3 + more; k++) pts.push([hx + ((x - hx) * k) / (3 + more), hz + ((z - hz) * k) / (3 + more)]);
           else pts.push([x, z]);
           pts.forEach(([tx, tz], k) => {
             const d = Math.hypot(tx - hx, tz - hz);
@@ -2245,11 +2258,19 @@ export class GameClient {
         }
         break;
       }
+      case Ev.Boon: {
+        if (ev[1] === this.you) { toast(`Faveur : ${BOONS[ev[2]]?.name ?? ''}`, 'good', 1800); audio.play('levelup'); }
+        const s = this.interp.latest!;
+        const hi = s.heroIndex(ev[1]);
+        const i = hi >= 0 ? f.unitIdx(s.hUnit[hi]) : -1;
+        if (i >= 0) { fx.spiral(f.uX[i], f.uZ[i], 1.1, 24, 0xffd24a, 1); fx.ring(f.uX[i], f.uZ[i], 1.2, 0xffd24a, 0.5); }
+        break;
+      }
       case Ev.LevelUp: {
         if (ev[1] === this.you) {
           const k = SKILL_UNLOCK.indexOf(ev[2]);
           const unlocked = k >= 0 ? hudSkills()[k] : null;
-          toast(`Votre héros passe niveau ${ev[2]} !${unlocked ? ` Nouvelle compétence : ${unlocked.name}` : ''}`, 'good', 3000);
+          toast(`Votre héros passe niveau ${ev[2]} !${unlocked ? ` Nouvelle compétence : ${unlocked.name}` : BOON_LEVELS.includes(ev[2]) ? ' Choisissez une faveur' : ''}`, 'good', 3000);
           audio.play('levelup');
           dire(unlocked && k === 2 ? 'ultime' : 'niveau');
         }

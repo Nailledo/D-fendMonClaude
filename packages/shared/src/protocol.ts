@@ -125,6 +125,7 @@ const EV_SCHEMA: Record<number, string> = {
   [Ev.Dmg]: 'wwb',
   [Ev.WaveStart]: 'wbb',
   [Ev.LevelUp]: 'bb',
+  [Ev.Boon]: 'bb',
   [Ev.Stun]: 'ww',
   [Ev.Teleport]: 'wpp',
   [Ev.BossPhase]: 'wb',
@@ -254,7 +255,10 @@ export function encodeSnapshot(sim: Sim, events: number[][]): ArrayBuffer {
     w.u8(h.owner);
     w.u8(HERO_IDS.indexOf(h.def.id));
     w.u8(h.cls ? CLASSES.indexOf(h.cls) + 1 : 0);
-    w.u8(h.kit);
+    w.u16(h.kit);
+    // faveurs prises (un bit chacune) et paire proposée (0 : aucune)
+    w.u16(h.boons.reduce((m, b) => m | (1 << b), 0));
+    w.u8(h.offers.length ? (h.offers[0][0] << 4) | h.offers[0][1] : 0);
     w.u8(h.level);
     const lo = HERO_XP[h.level - 1] ?? 0;
     const hi = HERO_XP[h.level] ?? lo + 1;
@@ -365,7 +369,10 @@ export class Snapshot {
   hType = new Uint8Array(4);
   /** classe (indice dans CLASSES, -1 : Aventurier) et compétences apprises (buildKit) */
   hCls = new Int8Array(4);
-  hKit = new Uint8Array(4);
+  hKit = new Uint16Array(4);
+  /** faveurs prises (un bit par index de BOONS) et paire proposée (quartets, 0 : aucune) */
+  hBoons = new Uint16Array(4);
+  hOffer = new Uint8Array(4);
   hLevel = new Uint8Array(4);
   hXp = new Float32Array(4);
   hCd = new Uint16Array(12);
@@ -441,7 +448,7 @@ export class Snapshot {
     }
     this.hCount = r.u8();
     for (let i = 0; i < this.hCount; i++) {
-      this.hOwner[i] = r.u8(); this.hType[i] = r.u8(); this.hCls[i] = r.u8() - 1; this.hKit[i] = r.u8(); this.hLevel[i] = r.u8(); this.hXp[i] = r.frac();
+      this.hOwner[i] = r.u8(); this.hType[i] = r.u8(); this.hCls[i] = r.u8() - 1; this.hKit[i] = r.u16(); this.hBoons[i] = r.u16(); this.hOffer[i] = r.u8(); this.hLevel[i] = r.u8(); this.hXp[i] = r.frac();
       this.hCd[i * 3] = r.u16(); this.hCd[i * 3 + 1] = r.u16(); this.hCd[i * 3 + 2] = r.u16();
       this.hRespawn[i] = r.u16(); this.hUnit[i] = r.u16(); this.hMaxHp[i] = r.u16();
     }

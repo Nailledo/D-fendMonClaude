@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSES, DmgType, ENEMY_INDEX, LEAD_PHYS, buildCost, buildKit, heroStatBonus, nodeOpen, heroPassives, heroPoints, heroSkills, sanitizeBuild, LEVELS, Prio, TOWERS, Trait, campAura, genStoryWaves, sanitizeProgress, TREE_VERSION, genSurvivalWave, weatherFor, PropKind, PROP_FOUND, ITEMS, Item, TREE, GameState, MAPS, Sim, Ev, Impact, sanitizeMeta, treeCost, Snapshot, buildRuntimeMap, encodeSnapshot, replay, type GameConfig, type LoggedCmd } from '../src';
+import { BOONS, BOON_INDEX, BOON_LEVELS, CLASSES, DmgType, ENEMY_INDEX, HERO_XP, LEAD_PHYS, NODE_COUNT, ROUTE_TOTAL, WILL_NODE, branchAlt, branchRank, buildCost, buildKit, classNodes, emptyBuild, fitLoadout, heroStatBonus, kitWake, nodeGate, nodeOpen, nodeRemovable, perksOf, routeNode, sanitizePages, wakeText, withAlt, heroPassives, heroPoints, heroSkills, sanitizeBuild, type HeroBuild, LEVELS, Prio, TOWERS, Trait, campAura, genStoryWaves, sanitizeProgress, TREE_VERSION, genSurvivalWave, weatherFor, PropKind, PROP_FOUND, ITEMS, Item, TREE, GameState, MAPS, Sim, Ev, Impact, sanitizeMeta, treeCost, Snapshot, buildRuntimeMap, encodeSnapshot, replay, type GameConfig, type LoggedCmd } from '../src';
 
-/** arbre : vocation, la voie gauche (0) ou droite (1) jusqu'au rang `upto`, l'ultime si demandé */
-/** rangs : la racine et les `n` premiers nœuds de la route `j` (au maximum) */
-const ROUTE_RANKS = [1, 3, 1, 3, 1, 1];
-const R = (j: number, n = 6) => { const r = Array(19).fill(0); r[0] = 1; for (let k = 0; k < n; k++) r[1 + 6 * j + k] = ROUTE_RANKS[k]; return r; };
-const B = (cls: number, r: number[] = R(0, 0), core = [0, 0, 0, 0, 0, 0]) => ({ cls, r: [...r], core });
+/** page d'arbre : la maîtrise et la voie `j` jusqu'à l'étage `n` (rangs au maximum), équipée */
+const B = (cls: number, j = 0, n = 0, over: Partial<HeroBuild> = {}): HeroBuild => {
+  const b = emptyBuild(cls);
+  b.r[0] = 1;
+  for (let k = 0; k < n; k++) b.r[routeNode(j, k)] = classNodes(CLASSES[cls])[routeNode(j, k)].costs.length;
+  return fitLoadout({ ...b, ...over });
+};
+const full = (cls: number): HeroBuild => { const b = emptyBuild(cls); classNodes(CLASSES[cls]).forEach((n, i) => { b.r[i] = n.costs.length; }); return fitLoadout(b); };
+
+/** nombre d'événements d'un type depuis le dernier appel */
+const sim_count = (sim: Sim, type: Ev) => sim.events.splice(0).filter((e) => e[0] === type).length;
 
 const cfg = (over: Partial<GameConfig> = {}): GameConfig => ({
   mode: 'story', mapId: 'pont', difficulty: 1, seed: 42,
@@ -336,10 +342,28 @@ describe('arbre de compétences et boutique', () => {
   });
 
   it('un client ne peut pas gonfler son arbre ni son stock', () => {
-    const m = sanitizeMeta([99, -3, 'x', 2.7, 5, 5, 5, 5], [1e9, -1, null]);
+    const m = sanitizeMeta([7, -3, 'x', 2.7, 5, 5, 5, 5], [1e9, -1, null]);
     expect(m.tree).toEqual([5, 0, 0, 2, 5, 5, 5]);
     expect(m.items).toEqual([9, 0, 0, 0]);
     expect(sanitizeMeta('bad', {}).tree.every((v) => v === 0)).toBe(true);
+    // rang hors bornes, doctrines là où il n'y en a pas : le rang plafonne, les bits inutiles tombent
+    const v = sanitizeMeta([0xffff], []).tree[0];
+    expect(branchRank(v)).toBe(5);
+    expect([0, 1, 2, 3, 4].map((k) => branchAlt(v, k))).toEqual([false, false, true, false, true]);
+  });
+
+  it('doctrines : l’une ou l’autre, au même prix, et l’ancienne valeur garde l’effet d’origine', () => {
+    for (const b of TREE) expect(b.ranks.map((r) => !!r.alt), b.id).toEqual([false, false, true, false, true]);
+    const alt = withAlt(withAlt(5, 2, true), 4, true);
+    expect(treeCost([alt])).toBe(treeCost([5]));
+    const a = perksOf([5]), z = perksOf([alt]);
+    expect(a.rate[0]).toBeCloseTo(0.2);
+    expect(a.nightEye).toBe(false);
+    expect(z.rate[0]).toBe(0);
+    expect(z.nightEye).toBe(true);
+    expect(z.airDmg).toBeCloseTo(0.35);
+    // une doctrine choisie avant d'avoir le rang ne donne rien
+    expect(perksOf([withAlt(1, 2, true)]).nightEye).toBe(false);
   });
 });
 
@@ -490,68 +514,215 @@ describe('classes du héros', () => {
     expect(h.u.range).toBe(0);
   });
 
-  it('l’arbre : prérequis, une seule route, ultime, coût', () => {
+  it('l’arbre : étages ouverts par les points de la voie, équipement, coût', () => {
     const mage = CLASSES.findIndex((c) => c.id === 'mage');
-    expect(heroSkills(B(mage)).map((s) => s?.id ?? null)).toEqual(['boule', 'souffle', 'elan']);
-    const full = B(mage, R(0));
-    expect(heroSkills(full).map((s) => s?.id ?? null)).toEqual(['boule', 'flammes', 'meteore']);
-    expect(heroSkills(B(mage, R(1))).map((s) => s?.id ?? null)).toEqual(['boule', 'nova', 'blizzard']);
-    expect(heroSkills(B(mage, R(2))).map((s) => s?.id ?? null)).toEqual(['boule', 'eclair', 'prison']);
-    // la compétence de route seule : l'ultime reste celui de l'Aventurier
-    expect(heroSkills(B(mage, R(2, 1))).map((s) => s?.id ?? null)).toEqual(['boule', 'eclair', 'elan']);
-    expect(heroPassives(full)).toEqual(['brulure', 'combustion']);
-    expect(buildKit(full)).toBe(1 | 2 | 8);
-    expect(buildKit(B(mage, R(2)))).toBe(1 | 6 | 8);
-    // racine 1 + route 2+3+2+3+2+3 + fondamentaux 2
-    expect(buildCost({ ...full, core: [2, 0, 0, 0, 0, 0] })).toBe(1 + 15 + 2);
-    // l'ultime et le dernier passif s'ouvrent depuis la 2e statistique
-    expect(nodeOpen(B(mage, R(0, 3)), mage, 6)).toBe(false);
-    expect(nodeOpen(B(mage, R(0, 4)), mage, 6)).toBe(true);
-    expect(nodeOpen(B(mage, R(0, 4)), mage, 5)).toBe(true);
-    // les autres routes sont fermées
-    expect(nodeOpen(full, mage, 7)).toBe(false);
-    expect(nodeOpen(full, mage, 13)).toBe(false);
-    expect(nodeOpen(B(mage), mage, 7)).toBe(true);
-    // une autre classe est verrouillée
-    expect(nodeOpen(full, 0, 0)).toBe(false);
-    // deux routes demandées : la seconde est coupée
-    const both = sanitizeBuild({ cls: mage, r: R(0).map((v, i) => v || R(1)[i]), core: [9, -1, 'x'] });
-    expect(both.r).toEqual(R(0));
-    expect(both.core).toEqual([3, 0, 0, 0, 0, 0]);
-    // ancien format ou sans racine : rien
-    expect(sanitizeBuild({ cls: mage, r: [1, 1, 3, 1, 3, 1, 0, 0, 0, 0, 0, 1] }).cls).toBe(-1);
-    expect(sanitizeBuild({ cls: mage, r: R(0).map((v, i) => (i ? v : 0)) }).cls).toBe(-1);
-    expect(sanitizeBuild({ cls: 99, r: R(0) }).cls).toBe(-1);
-    // Fil de la lame (route 0, nœud 2 : +6 %/rang) ×2 et Force ×3
-    expect(heroStatBonus(B(0, [1, 1, 2, ...Array(16).fill(0)], [0, 3])).dmg).toBeCloseTo(0.27);
+    const ids = (b: HeroBuild) => heroSkills(b).map((s) => s.id);
+    expect(ids(B(mage))).toEqual(['boule', 'souffle', 'elan']);
+    expect(ids(B(mage, 0, 4))).toEqual(['boule', 'flammes', 'meteore']);
+    expect(ids(B(mage, 1, 4))).toEqual(['boule', 'nova', 'blizzard']);
+    // sans ultime appris, celui de l'Aventurier reste
+    expect(ids(B(mage, 2, 1))).toEqual(['boule', 'eclair', 'elan']);
+    expect(heroPassives(B(mage, 0, 4))).toEqual(['brulure', 'combustion']);
+    expect(buildCost(B(mage, 0, 4))).toBe(1 + ROUTE_TOTAL);
+    // rien ne s'ouvre avant la maîtrise ; les étages, avec 2, 4 et 6 points dans la voie
+    expect(nodeOpen(emptyBuild(mage), routeNode(0, 0))).toBe(false);
+    const b = B(mage);
+    expect(nodeOpen(b, routeNode(0, 0)) && nodeOpen(b, routeNode(2, 0))).toBe(true);
+    expect([1, 2, 3].map((k) => nodeGate(b, routeNode(0, k)))).toEqual([2, 4, 6]);
+    b.r[routeNode(0, 0)] = 3;
+    expect([1, 2, 3].map((k) => nodeGate(b, routeNode(0, k)))).toEqual([0, 0, 2]);
+    // on ne reprend pas un point qui fermerait un nœud appris
+    b.r[routeNode(0, 2)] = 1;
+    b.r[routeNode(0, 3)] = 1;
+    expect(nodeRemovable(b, routeNode(0, 0))).toBe(false);
+    expect(nodeRemovable(b, 0)).toBe(false);
+    expect(nodeRemovable(b, routeNode(0, 3))).toBe(true);
+    // une page complète se paie avec les points de l'histoire
+    const max = heroPoints(Array.from({ length: LEVELS.length }, () => [3, 3, 3]));
+    expect(buildCost(full(mage))).toBeLessThanOrEqual(max);
     expect(heroPoints([[3, 0, 0], [1, 2, 0], undefined as unknown as number[], [0, 0, 0]])).toBe(4);
+  });
+
+  it('l’équipement : une technique et un ultime de voies différentes, trois passifs, quatre avec la volonté', () => {
+    const b = full(0);
+    expect(b.pas.length).toBe(4);
+    b.r[WILL_NODE] = 0;
+    expect(fitLoadout(b).pas.length).toBe(3);
+    const mix = sanitizeBuild({ ...full(0), tech: 1, ult: 2, pas: [routeNode(2, 2), routeNode(0, 1), routeNode(0, 1), 0, 99] });
+    expect(heroSkills(mix).map((s) => s.id)).toEqual(['charge', 'ralliement', 'cyclone']);
+    expect(mix.pas.slice(0, 2)).toEqual([routeNode(2, 2), routeNode(0, 1)]);
+    expect(new Set(mix.pas).size).toBe(4);
+    // un passif appris mais non équipé ne joue pas
+    expect(heroPassives({ ...full(0), pas: [routeNode(0, 1)] })).toEqual(['riposte']);
+  });
+
+  it('un client ne peut pas gonfler sa page : étages fermés coupés, rangs bornés', () => {
+    const r = Array(NODE_COUNT).fill(9);
+    const all = sanitizeBuild({ cls: 0, r, ev: r, tech: 7, ult: -5, pas: 'x' });
+    expect(all.r).toEqual(classNodes(CLASSES[0]).map((n) => n.costs.length));
+    expect(all.ev.every((v) => v === 0 || v === 1)).toBe(true);
+    // un ultime sans rien dessous
+    const lone = Array(NODE_COUNT).fill(0); lone[0] = 1; lone[routeNode(1, 3)] = 3;
+    expect(sanitizeBuild({ cls: 0, r: lone }).r[routeNode(1, 3)]).toBe(0);
+    for (const bad of [null, {}, { cls: 99, r }, { cls: 0 }, { cls: 0, r: [1, 2] }, { cls: 0, r: r.map((_, i) => (i ? 9 : 0)) }]) expect(sanitizeBuild(bad).cls).toBe(-1);
+  });
+
+  it('une ancienne page est convertie sans coûter plus de points, et chaque classe garde la sienne', () => {
+    // ancien format : racine, puis 6 nœuds par route (compétence, 3 rangs, passif, 3 rangs, passif, ultime) et 6 fondamentaux
+    const costs = [2, 1, 2, 1, 2, 3], ranks = [1, 3, 1, 3, 1, 1];
+    for (let j = 0; j < 3; j++) for (let n = 0; n <= 6; n++) for (const noLast of [false, true]) {
+      const r = Array(19).fill(0); r[0] = 1;
+      let paid = 1;
+      for (let k = 0; k < n; k++) if (!(noLast && k === 4)) { r[1 + 6 * j + k] = ranks[k]; paid += costs[k] * ranks[k]; }
+      const h = sanitizePages({ cls: 3, r, core: [3, 0, 0, 0, 0, 0] });
+      const b = h.pages[3];
+      expect(h.cls).toBe(3);
+      expect(buildCost(b), `${j}/${n}`).toBeLessThanOrEqual(paid);
+      if (n > 0) expect(heroSkills(b)[1].id).toBe(CLASSES[3].routes[j].tech.id);
+      if (n > 2) expect(heroPassives(b)).toContain(CLASSES[3].routes[j].passives[0].id);
+      if (n === 6) expect(heroSkills(b)[2].id).toBe(CLASSES[3].routes[j].ult.id);
+    }
+    const two = sanitizePages({ cls: 1, pages: [B(0, 0, 2), B(1, 2, 4), null] });
+    expect(two.cls).toBe(1);
+    expect(buildCost(two.pages[0])).toBe(1 + 4 + 2);
+    expect(buildCost(two.pages[1])).toBe(1 + ROUTE_TOTAL);
+    expect(sanitizePages({ cls: 4, pages: two.pages }).cls).toBe(-1);
+    // relire ce qu'on a écrit ne change rien
+    expect(sanitizePages(JSON.parse(JSON.stringify(two)))).toEqual(two);
   });
 
   it('un mage arcaniste repère les camouflés de plus loin avec Clairvoyance', () => {
     const mage = CLASSES.findIndex((c) => c.id === 'mage');
-    const mk = (r: number[]) => {
-      const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'nox', build: B(mage, r) }] }));
+    const mk = (n: number) => {
+      const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'nox', build: B(mage, 2, n) }] }));
       const u = sim.heroes[0].u;
       const e = spawn(sim, 'gobelin', 3, Trait.Camo);
       u.x = u.hx = e.x + 4; u.z = u.hz = e.z;
       sim.step();
       return e.revealed;
     };
-    expect(mk(R(2, 2))).toBe(false);
-    expect(mk(R(2, 3))).toBe(true);
+    expect(mk(1)).toBe(false);
+    expect(mk(2)).toBe(true);
   });
 
-  it('les nœuds de statistiques renforcent le héros', () => {
+  it('chaque point dépensé dans une voie renforce le héros', () => {
     const a = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: B(0) }] })).heroes[0];
-    // Chevalier : Cotte de mailles ×3 (+24 % PV) et Vigueur, Force ×3
-    const b = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: B(0, R(1, 2), [3, 3]) }] })).heroes[0];
-    expect(b.u.maxHp).toBeGreaterThan(a.u.maxHp * 1.4);
-    expect(b.u.dmgMax).toBeGreaterThan(a.u.dmgMax * 1.1);
+    const b = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: B(0, 1, 4) }] })).heroes[0];
+    const c = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: B(0, 0, 4) }] })).heroes[0];
+    expect(b.u.maxHp).toBeGreaterThan(a.u.maxHp * 1.15);
+    expect(b.u.armor).toBeGreaterThan(a.u.armor + 0.1);
+    expect(c.u.dmgMax).toBeGreaterThan(a.u.dmgMax * 1.15);
+    expect(c.u.cdTicks).toBeLessThan(a.u.cdTicks);
+    // Duelliste : +1,25 % de dégâts par point
+    expect(heroStatBonus(B(0, 0, 1)).dmg).toBeCloseTo(0.05);
+  });
+
+  it('éveil : au troisième rang seulement, annoncé dans l’instantané, et choisi librement', () => {
+    const b = B(0, 0, 4);
+    b.r[routeNode(0, 0)] = 2;
+    expect(kitWake(0, buildKit(b), 1)).toBe(null);
+    b.r[routeNode(0, 0)] = 3;
+    expect(kitWake(0, buildKit(b), 1)?.name).toBe('Œil du cyclone');
+    b.ev[routeNode(0, 0)] = 1;
+    expect(kitWake(0, buildKit(b), 1)?.name).toBe('Danse écarlate');
+    const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: b }] }));
+    const s = new Snapshot();
+    s.decode(encodeSnapshot(sim, []));
+    expect(s.hKit[0]).toBe(buildKit(b));
+    for (const c of CLASSES) for (const k of [c.a, ...c.routes.flatMap((r) => [r.tech, r.ult])]) {
+      expect(k.wake?.length, k.id).toBe(2);
+      for (const w of k.wake!) expect(wakeText(w).length, `${k.id}/${w.name}`).toBeGreaterThan(8);
+    }
+  });
+
+  it('éveils en jeu : écho, ralentissement, exécution, sol en feu, deux tourelles', () => {
+    const go = (cls: number, j: number, ev: number, slot: 0 | 1 | 2, type = 'brute') => {
+      const b = full(cls);
+      b.tech = b.ult = j;
+      b.ev = b.ev.map(() => ev);
+      const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: b }] }));
+      const h = sim.heroes[0];
+      h.level = 6;
+      const e = spawn(sim, type, 8);
+      sim.step();
+      h.u.x = h.u.hx = e.x + 1.5; h.u.z = h.u.hz = e.z;
+      return { sim, h, e, cast: () => sim.apply(0, { k: 'hskill', i: slot, x: e.x, z: e.z }) };
+    };
+    // Flèche jumelle : un second tir part tout seul 0,7 s plus tard, une seule fois
+    const twin = go(2, 0, 0, 0);
+    twin.e.hp = twin.e.maxHp = 1e6;
+    let shots = 0;
+    twin.cast();
+    for (let i = 0; i < 60; i++) { shots += sim_count(twin.sim, Ev.HeroSkill); twin.sim.step(); }
+    expect(shots).toBe(2);
+    // Pointe de givre : ralentit
+    const ice = go(2, 0, 1, 0);
+    ice.e.hp = ice.e.maxHp = 1e6;
+    ice.cast();
+    expect(ice.e.slowMul).toBeCloseTo(0.6);
+    // Coup de grâce : achève sous 15 % de PV
+    const kill = go(0, 0, 1, 2);
+    kill.e.maxHp = 1e6; kill.e.hp = 1e5;
+    kill.cast();
+    expect(kill.e.dead).toBe(true);
+    // Brasier : le sol brûle après la boule de feu
+    const fire = go(3, 0, 0, 0);
+    fire.cast();
+    expect((fire.sim as unknown as { zones: unknown[] }).zones.length).toBe(1);
+    // Tourelles jumelles
+    const tw = go(5, 1, 0, 1);
+    const n = tw.sim.units.length;
+    tw.cast();
+    expect(tw.sim.units.length).toBe(n + 2);
+  });
+
+  it('faveurs : deux au choix aux niveaux prévus, une seule prise, jamais deux fois la même', () => {
+    const sim = new Sim(cfg());
+    const h = sim.heroes[0];
+    const add = (xp: number) => (sim as any).addXp(h, xp);
+    add(HERO_XP[BOON_LEVELS[0]] - 1);
+    add(HERO_XP[10] ?? 1e6);
+    add(1e6);
+    expect(h.level).toBe(10);
+    expect(h.offers.length).toBe(BOON_LEVELS.length);
+    const s = new Snapshot();
+    s.decode(encodeSnapshot(sim, []));
+    expect([s.hOffer[0] >> 4, s.hOffer[0] & 15]).toEqual(h.offers[0]);
+    // une faveur qui n'est pas proposée est refusée
+    const other = BOONS.findIndex((_, i) => !h.offers[0].includes(i));
+    sim.apply(0, { k: 'boon', b: other });
+    sim.apply(0, { k: 'boon', b: 'x' as unknown as number });
+    expect(h.boons).toEqual([]);
+    while (h.offers.length) sim.apply(0, { k: 'boon', b: h.offers[0][1] });
+    expect(h.boons.length).toBe(BOON_LEVELS.length);
+    expect(new Set(h.boons).size).toBe(h.boons.length);
+    // un héros de mêlée ne reçoit pas de portée
+    expect(h.boons.includes(BOON_INDEX.lynx)).toBe(false);
+    const s2 = new Snapshot();
+    s2.decode(encodeSnapshot(sim, []));
+    expect(s2.hOffer[0]).toBe(0);
+    expect(BOONS.filter((_, i) => s2.hBoons[0] & (1 << i)).length).toBe(BOON_LEVELS.length);
+    expect(BOONS.length).toBeLessThanOrEqual(16);
+  });
+
+  it('faveurs en jeu : Cuir épais, Dur à cuire une fois par vague', () => {
+    const sim = new Sim(cfg());
+    const h = sim.heroes[0];
+    const hp = h.u.maxHp;
+    h.offers.push([BOON_INDEX.cuir, BOON_INDEX.fer], [BOON_INDEX.tenace, BOON_INDEX.fer]);
+    sim.apply(0, { k: 'boon', b: BOON_INDEX.cuir });
+    expect(h.u.maxHp).toBe(Math.round(hp * 1.2));
+    sim.apply(0, { k: 'boon', b: BOON_INDEX.tenace });
+    (sim as any).hurtUnit(h.u, 1e6);
+    expect(h.u.dead).toBe(false);
+    expect(h.u.hp).toBeCloseTo(h.u.maxHp * 0.4);
+    (sim as any).hurtUnit(h.u, 1e6);
+    expect(h.u.dead).toBe(true);
   });
 
   it('une tourelle posée sur un bâtiment apparaît à côté', () => {
     const art = CLASSES.findIndex((c) => c.id === 'artificier');
-    const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'brom', build: B(art, R(1)) }] }));
+    const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'brom', build: B(art, 1, 1) }] }));
     const h = sim.heroes[0];
     h.level = 6;
     const slot = sim.map.slots.findIndex((s) => !s.locked);
@@ -561,13 +732,14 @@ describe('classes du héros', () => {
     const before = new Set(sim.units);
     sim.apply(0, { k: 'hskill', i: 1, x: t.x, z: t.z });
     const tur = sim.units.filter((u) => !before.has(u));
-    expect(tur.length).toBe(1);
-    for (const s of sim.map.slots) expect(Math.hypot(tur[0].x - s.x, tur[0].z - s.z)).toBeGreaterThan(1.05);
+    // deux tourelles : la voie est au rang III, éveillée en Tourelles jumelles
+    expect(tur.length).toBe(2);
+    for (const s of sim.map.slots) for (const u of tur) expect(Math.hypot(u.x - s.x, u.z - s.z)).toBeGreaterThan(1.05);
   });
 
   it('Malédiction : les ennemis maudits subissent plus de dégâts', () => {
     const necro = CLASSES.findIndex((c) => c.id === 'necro');
-    const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'nox', build: B(necro, R(2)) }] }));
+    const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'nox', build: B(necro, 2, 4) }] }));
     const h = sim.heroes[0];
     h.level = 6;
     const e = spawn(sim, 'brute', 6);
@@ -581,35 +753,35 @@ describe('classes du héros', () => {
     const h0 = e.hp, h1 = e2.hp;
     sim.damage(e, 30, DmgType.True, 0, null);
     sim.damage(e2, 30, DmgType.True, 0, null);
-    expect(h0 - e.hp).toBeCloseTo(1.4 * (h1 - e2.hp), 3);
+    // 40 % de base, ×1,3 au rang III, ×1,25 avec l'éveil Fardeau
+    expect(h0 - e.hp).toBeCloseTo(1.65 * (h1 - e2.hp), 3);
   });
 
-  it('les compétences de chaque classe et de chaque route se lancent sans erreur', () => {
-    for (let c = 0; c < CLASSES.length; c++) {
-      for (let j = 0; j < 3; j++) {
-        const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: B(c, R(j), [3, 3, 3, 3, 3, 3]) }] }));
-        const h = sim.heroes[0];
-        expect(h.skills.map((s) => s.id), `${CLASSES[c].id}/${j}`).toEqual([CLASSES[c].a.id, (CLASSES[c].routes[j].nodes[0] as { skill: { id: string } }).skill.id, (CLASSES[c].routes[j].nodes[5] as { skill: { id: string } }).skill.id]);
-        h.level = 10;
-        sim.apply(0, { k: 'wave' });
-        for (let i = 0; i < 20 * 15; i++) sim.step();
-        const hp0 = sim.enemies.reduce((t, e) => t + e.hp, 0);
-        for (const i of [0, 1, 2] as const) sim.apply(0, { k: 'hskill', i, x: h.u.x + 2, z: h.u.z });
-        for (let i = 0; i < 20 * 3; i++) sim.step();
-        expect(h.cds.filter((v) => v > 0).length, `${CLASSES[c].id}/${j}`).toBeGreaterThanOrEqual(2);
-        expect(Number.isFinite(hp0)).toBe(true);
-      }
+  it('chaque compétence de chaque voie se lance avec chacun de ses éveils', () => {
+    for (let c = 0; c < CLASSES.length; c++) for (let j = 0; j < 3; j++) for (const ev of [0, 1]) {
+      const b = full(c), r = CLASSES[c].routes[j], id = `${CLASSES[c].id}/${j}/${ev}`;
+      b.tech = b.ult = j;
+      b.ev = b.ev.map(() => ev);
+      const sim = new Sim(cfg({ players: [{ id: 0, name: 'A', hero: 'samuel', build: b }] }));
+      const h = sim.heroes[0];
+      expect(h.skills.map((s) => s.id), id).toEqual([CLASSES[c].a.id, r.tech.id, r.ult.id]);
+      h.level = 10;
+      const e = spawn(sim, 'brute', 6);
+      sim.step();
+      h.u.x = h.u.hx = e.x + 2; h.u.z = h.u.hz = e.z;
+      for (const i of [0, 1, 2] as const) sim.apply(0, { k: 'hskill', i, x: e.x, z: e.z });
+      expect(h.cds.every((v) => v > 0), id).toBe(true);
+      for (let i = 0; i < 20 * 8; i++) sim.step();
+      expect(Number.isFinite(e.hp) && Number.isFinite(h.u.hp), id).toBe(true);
+      const s = new Snapshot();
+      s.decode(encodeSnapshot(sim, sim.events));
+      expect(s.hLevel[0], id).toBe(10);
     }
   });
 
   it('les identifiants des compétences et des passifs sont uniques', () => {
-    const ids = new Set<string>();
-    let n = 0;
-    for (const c of CLASSES) for (const r of c.routes) for (const nd of r.nodes) {
-      const id = nd.kind === 'skill' || nd.kind === 'ult' ? nd.skill.id : nd.kind === 'passive' ? nd.id : null;
-      if (id) { ids.add(id); n++; }
-    }
-    expect(ids.size).toBe(n);
+    const ids = CLASSES.flatMap((c) => classNodes(c).map((n) => (n.kind === 'skill' ? n.skill.id : n.kind === 'passive' ? n.id : 'volonte-' + c.id)));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 

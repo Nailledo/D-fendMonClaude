@@ -1,18 +1,17 @@
 <script lang="ts">
-  import { buildCost, chosenRoute, classLook, classOf } from '@dfend/shared';
+  import { buildCost, classLook, classOf, mainRoute } from '@dfend/shared';
   import { heroName, progress, ui } from '../state.svelte';
   import { heroBuild, heroPointsLeft } from '../meta';
-  import { hex } from './classIcons';
 
-  /** Héros du joueur : apparence + classe, et accès à l'arbre du héros. */
+  /** Héros du joueur : apparence, classe et voie principale, et accès à l'arbre du héros. */
   const b = $derived((progress.hero, heroBuild()));
   const c = $derived(classLook(classOf(b) ? b.cls : -1));
   const spent = $derived(buildCost(b));
-  const rt = $derived(classOf(b)?.routes[chosenRoute(b)]?.name ?? '');
+  const rt = $derived(classOf(b)?.routes[mainRoute(b)]?.name ?? '');
   const pts = $derived(heroPointsLeft());
 </script>
 
-<button class="badge" style="--cc:{hex(c.color)}" onclick={() => (ui.overlay = 'herotree')}>
+<button class="badge" onclick={() => (ui.overlay = 'herotree')}>
   {#if ui.portraits[ui.hero]}<img src={ui.portraits[ui.hero]} alt="" />{/if}
   <span class="tx">
     <b>{heroName()}</b>

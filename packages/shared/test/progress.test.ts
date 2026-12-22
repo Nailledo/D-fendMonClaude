@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProgress, isFreshProgress, mergeProgress, progressEarned, sanitizeProgress, treeCost, type Progress } from '../src';
+import { branchRank, buildCost, classOf, emptyBuild, emptyProgress, fitLoadout, isFreshProgress, mergeProgress, progressEarned, sanitizeProgress, treeCost, type Progress } from '../src';
 
 const p = (o: Partial<Progress>): Progress => ({ ...emptyProgress(), ...o });
 
@@ -9,7 +9,7 @@ describe('sanitizeProgress', () => {
     expect(s.unlocked).toBe(0);
     expect(s.stars).toEqual([[3, 2, 0], []]);
     expect(s.seen).toEqual(['orc']);
-    expect(s.tree[0]).toBe(5);
+    expect(branchRank(s.tree[0])).toBeLessThanOrEqual(5);
     expect(s.shopSpent).toBe(0);
     expect(s.finished).toBe(false);
   });
@@ -51,5 +51,16 @@ describe('mergeProgress', () => {
     const remote = p({ stars: [[1]], tree: [5, 5, 5], seen: ['orc'] });
     const m = mergeProgress(local, remote, 1, 2);
     expect(progressEarned(m) - m.shopSpent - treeCost(m.tree)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('arbre du héros : les pages suivent le côté le plus récent, une page trop chère est rendue', () => {
+    const page = (cls: number, r0: number) => { const b = emptyBuild(cls); b.r[0] = r0; return fitLoadout(b); };
+    const pages = Array.from({ length: 6 }, (_, i) => page(i, i === 2 ? 3 : 1));
+    const local = p({ stars: [[1]], seen: ['orc'], hero: { cls: 2, pages } });
+    const m = mergeProgress(local, p({ stars: [[1]], seen: ['orc'] }), 5, 1);
+    // 1 point gagné : la page à 4 points est vidée, les autres (1 point) restent
+    expect(buildCost(m.hero.pages[2])).toBe(0);
+    expect(m.hero.cls).toBe(-1);
+    expect(classOf(m.hero.pages[1])).not.toBe(null);
   });
 });

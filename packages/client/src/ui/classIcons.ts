@@ -29,3 +29,7 @@ export const hex = (c: number) => '#' + [16, 8, 0].map((d) => Math.round((((c >>
 
 /** Dessin d'un nœud de l'arbre (clé d'icône des données). */
 export const nodeIcon = (key: string) => LINE_SKILL[key] ?? ICON[key as keyof typeof ICON] ?? LINE_SKILL.passive;
+
+/** Icône de classe (dessin), et teinte de son feuillage dans l'arbre du héros : chaque classe a sa saison. */
+export const CLASS_ICON = ['strike', 'bulwark', 'bow', 'orb', 'skull', 'bomb'];
+export const FEUILLAGE = ['#c9482f', '#ad7638', '#5fa83a', '#c86d8a', '#7f9486', '#e0a02c'];

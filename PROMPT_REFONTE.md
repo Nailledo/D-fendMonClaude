@@ -35,7 +35,7 @@ Tu es directeur artistique technique et développeur principal du jeu. Trois obj
 ### Ce qui ne change pas
 
 Le jeu est riche et équilibré. Conserve : la simulation déterministe à 20 ticks/s et la validation des scores par
-rejeu, le multijoueur, la connexion Discord, l'Atelier, l'arbre du héros (6 classes, 3 routes), les 11 sorts, la
+rejeu, le multijoueur, la connexion Discord, l'Atelier, l'arbre du héros (6 classes, 3 voies, rangs, éveils et faveurs), les bannières et leurs doctrines, les 11 sorts, la
 météo, le jour et la nuit, le prologue, l'humour des textes, l'interface « Carnet d'aventure » (section 3) et le HUD tactile.
 Pas de nouvelle dépendance au chargement de la page sans raison mesurée.
 
@@ -517,6 +517,11 @@ Marais et de la Cendre ; nénuphars, roseaux et galets des rives.
 
 **Interface refaite** : accueil, carte, toutes les fenêtres, HUD, menu radial, dialogues, fin de partie, écran de chargement.
 
+**Compétences refaites** (système et écrans) : l'arbre du héros est un vrai arbre rendu par Blender (`art/arbre.py`), une page par
+classe ; trois rangs par compétence, un éveil au choix au troisième, technique, ultime et passifs pris dans les voies que l'on
+veut, un don par voie ; en partie, une faveur au choix aux niveaux 2, 4, 6 et 8. À l'Atelier, sept bannières et une doctrine au
+choix aux rangs 3 et 5. Les anciennes sauvegardes sont converties et leurs points rendus.
+
 **Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis, les autres niveaux de tours,
 les mines et les campements, les secrets du Marais et de la Cendre, les projectiles, une partie des icônes de compétences. **Pas commencé** : les vrais
 squelettes et clips (section 5), le repère du pont (section 8).
@@ -638,7 +643,7 @@ clic droit. On veut une vraie vue à la première personne : **se déplacer avec
 | Lancer la vague | `Entrée` | Start | bouton |
 | Courir vers l'ordre donné | clic droit sur le sol : le héros y va seul, une touche de déplacement reprend la main | | |
 
-- **Les touches dépendent du mode.** En vue d'ensemble, `KeyQ`, `KeyW`, `KeyS`, `KeyD` et `KeyZ` servent déjà (compétences, vente,
+- **Les touches dépendent du mode.** En vue d'ensemble, `KeyQ`, `KeyW`, `KeyS`, `KeyD` et `KeyZ` servent déjà (compétences, faveurs, vente,
   ralliement, construction). Crée deux jeux de touches dans `settings.ts` (`keys` et `keysFpv`), chacun modifiable dans les
   réglages, avec la même détection des doublons.
 - Lis la **position** des touches (`event.code` : `KeyW KeyA KeyS KeyD`), jamais la lettre : ZQSD sur un clavier français et WASD

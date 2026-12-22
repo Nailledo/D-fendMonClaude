@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENEMIES, buildRuntimeMap, classLook, classOf, type SampledPath } from '@dfend/shared';
+import { ENEMIES, buildRuntimeMap, classLook, type SampledPath } from '@dfend/shared';
 import { enemyGeometry } from '../art/enemies';
 import { K, geoFor, model } from '../art/models';
 import { towerModel } from '../art/towers';
@@ -159,7 +159,7 @@ export class TitleScene {
   /** Personnage choisi par le joueur (apparence + arme de sa classe) : maillages refaits s'il a changé. */
   private syncHero() {
     const id = ui.hero;
-    const weapon = classLook(classOf(progress.hero) ? progress.hero.cls : -1).weapon;
+    const weapon = classLook(progress.hero.cls).weapon;
     if (id === this.skin && weapon === this.weaponKind) return;
     this.skin = id;
     this.weaponKind = weapon;

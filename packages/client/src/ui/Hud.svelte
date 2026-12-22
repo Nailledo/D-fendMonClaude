@@ -1,6 +1,6 @@
 <script lang="ts">
   import Ico from './Ico.svelte';
-  import { ENEMIES, HEROES, HERO_IDS, ITEMS, MUTATIONS, PLAYER_COLORS, SPELLS, earlyCallBonus, previewWave, ADAPT_SHARE, ADAPT_WEAK, TRAITS, SKILL_UNLOCK, classLook, kitSkills } from '@dfend/shared';
+  import { BOONS, ENEMIES, HEROES, HERO_IDS, ITEMS, MUTATIONS, PLAYER_COLORS, SPELLS, earlyCallBonus, previewWave, ADAPT_SHARE, ADAPT_WEAK, TRAITS, SKILL_UNLOCK, classLook, kitSkills, kitWake, wakeText } from '@dfend/shared';
   import { app } from '../app';
   import { dom } from '../game/GameClient';
   import { keyLabel, keys } from '../settings';
@@ -14,7 +14,8 @@
   import { enemyCounters } from './enemyTraits';
   import { ICON, ITEM_ICON, LINE, TRAIT_COLOR, TRAIT_ICONS } from './icons';
   import ApercuVague from './ApercuVague.svelte';
-  import { skillIcon } from './classIcons';
+  import { nodeIcon, skillIcon } from './classIcons';
+  import { typo } from './texte';
   import { spellFb, spellKey } from './spellIcon';
   import { fit } from './fit';
   import { spellText } from '../meta';
@@ -23,6 +24,14 @@
   const hero = $derived(HEROES[HERO_IDS[h.hero.type]]);
   const hcls = $derived(classLook(h.hero.cls));
   const hskills = $derived(kitSkills(h.hero.cls, h.hero.kit));
+  /** éveil de chaque compétence (null : pas encore) */
+  const eveils = $derived([0, 1, 2].map((k) => kitWake(h.hero.cls, h.hero.kit, k)));
+  /** faveurs prises, et les deux proposées */
+  const faveurs = $derived(BOONS.filter((_, k) => h.hero.boons & (1 << k)));
+  const offre = $derived(h.hero.offer ? [BOONS[h.hero.offer >> 4], BOONS[h.hero.offer & 15]] : null);
+  /** au doigt, les cartes restent repliées sous un sceau pour ne pas couvrir la carte */
+  let offreOuverte = $state(false);
+  $effect(() => { if (!offre) offreOuverte = false; });
   const g = () => app.game;
   const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
   const multi = $derived(!!ui.game?.multi);
@@ -202,7 +211,23 @@
   <div class="bas">
   <!-- héros : son portrait est sa jauge (vie sur l'anneau, expérience sur le liseré), ses compétences à côté -->
   <div class="heros ui">
-    {#if ui.bark && !h.targeting}
+    {#if offre && !h.targeting}
+      {#if ui.touch && !offreOuverte}
+        <button class="sceau" onclick={() => (offreOuverte = true)} aria-label="Choisir une faveur">{@html ICON.up}</button>
+      {:else}
+        <div class="offre" role="group" aria-label="Choisissez une faveur">
+          <b class="ot">Une faveur pour cette partie</b>
+          {#each offre as f, k (f.id)}
+            <button class="faveur" onclick={() => { offreOuverte = false; g()?.takeBoon(k as 0 | 1); }}>
+              <i>{@html nodeIcon(f.icon)}</i>
+              <span><b>{f.name}</b><small>{typo(f.desc)}</small></span>
+              {#if !ui.touch}<span class="kbd">{keyLabel(k ? keys.boon2 : keys.boon1)}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+    {#if ui.bark && !h.targeting && !(offre && (!ui.touch || offreOuverte))}
       {#key ui.bark.id}
         <div class="bulle" class:mechant={ui.bark.who !== 'heros'}>
           {#if ui.bark.who !== 'heros' && ui.portraits[ui.bark.who]}<img src={ui.portraits[ui.bark.who]} alt="" />{/if}<span>{ui.bark.text}</span>
@@ -210,7 +235,7 @@
       {/key}
     {/if}
     <button class="portrait" class:dead={h.hero.dead} class:bas={h.hero.hp < 0.3 && !h.hero.dead} class:sel={sel?.kind === 'hero'} style="--hp:{h.hero.hp};--xp:{h.hero.xp}" onclick={() => { g()?.selectHero(); g()?.focusHero(); }}
-      title="{heroName()}, {hcls.name} niveau {h.hero.level}, {Math.round(h.hero.hp * 100)} % de vie. Cliquez pour le sélectionner ({keyLabel(keys.hero)})">
+      title="{heroName()}, {hcls.name} niveau {h.hero.level}, {Math.round(h.hero.hp * 100)} % de vie{faveurs.length ? `. Faveurs : ${faveurs.map((f) => f.name).join(', ')}` : ''}. Cliquez pour le sélectionner ({keyLabel(keys.hero)})">
       <i class="an vie"></i><i class="an xp"></i>
       <span class="ph">{#if ui.portraits[hero.id]}<img src={ui.portraits[hero.id]} alt={hero.title} />{/if}</span>
       <span class="lvl">{h.hero.level}</span>
@@ -222,15 +247,16 @@
     <div class="skills">
       {#each hskills as s, i}
         {@const unlock = SKILL_UNLOCK[i]}
-        {@const locked = !s || h.hero.level < unlock}
+        {@const locked = h.hero.level < unlock}
         {@const cd = h.hero.cds[i]}
-        <button class="skill" class:ult={i === 2} class:locked class:ready={!locked && cd <= 0 && !h.hero.dead} disabled={locked || h.hero.dead} onclick={() => g()?.heroSkill(i as 0 | 1 | 2)}
-          title={s ? `${s.name} : ${s.desc} (recharge ${s.cd} s)${locked ? `. Niveau ${unlock} requis` : ''}` : 'Ultime : à apprendre dans l’arbre du héros (au bout d’une route)'}>
+        {@const ev = eveils[i]}
+        <button class="skill" class:ult={i === 2} class:eveil={!!ev} class:locked class:ready={!locked && cd <= 0 && !h.hero.dead} disabled={locked || h.hero.dead} onclick={() => g()?.heroSkill(i as 0 | 1 | 2)}
+          title={typo(`${s.name} : ${s.desc}${ev ? ` ${ev.name} : ${wakeText(ev)}` : ''}${locked ? ` Niveau ${unlock} requis.` : ''}`)}>
           {#if locked}
-            <Ico k="lock" fb={LINE.lock} />{#if s}<span class="sn">niv. {unlock}</span>{/if}
+            <Ico k="lock" fb={LINE.lock} /><span class="sn">niv. {unlock}</span>
           {:else}
-            <span class="si"><Ico k={skillIcon(s!).k} fb={skillIcon(s!).fb} /></span>
-            {#if cd > 0}<span class="cd" style="--p:{frac(cd, s!.cd)}">{cd}</span>{/if}
+            <span class="si"><Ico k={skillIcon(s).k} fb={skillIcon(s).fb} /></span>
+            {#if cd > 0}<span class="cd" style="--p:{frac(cd, h.hero.cdMax[i])}">{cd}</span>{/if}
             <span class="kbd">{keyLabel(i === 0 ? keys.skill1 : i === 1 ? keys.skill2 : keys.ult)}</span>
           {/if}
         </button>
@@ -484,6 +510,7 @@
   .skill:hover:not(:disabled), .spell:hover { transform: translateY(-3px); }
   .skill:active:not(:disabled), .spell:active { transform: scale(0.94); }
   .skill.ready, .spell.ready { box-shadow: 0 0 0 2.5px #ffd976, 0 0 13px 1px rgba(255, 210, 90, 0.65), 0 5px 9px rgba(48, 26, 8, 0.45); }
+  .skill.eveil:not(.locked)::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 2px dotted #ffdf86; pointer-events: none; }
   .skill.ult.ready { box-shadow: 0 0 0 3px #ffe9a8, 0 0 18px 4px rgba(255, 180, 50, 0.85), 0 5px 9px rgba(48, 26, 8, 0.45); }
   .si { display: contents; }
   .si :global(svg.icon) { width: 28px; height: 28px; }
@@ -505,6 +532,26 @@
   .cnt { position: absolute; top: -5px; right: -6px; min-width: 21px; height: 21px; padding: 0 5px; display: grid; place-items: center; border-radius: 99px; background: var(--toon-red); box-shadow: 0 0 0 1.5px #ffe9b0; color: #fff; font-weight: 900; font-size: 12px; line-height: 1; }
 
   /* ===== répliques ===== */
+  /* ---- faveur : deux cartes de papier au-dessus du héros ---- */
+  .offre { position: absolute; left: 0; bottom: calc(100% + 16px); display: grid; grid-template-columns: repeat(2, 226px); gap: 8px 10px; animation: ouvre 0.3s cubic-bezier(0.2, 1.4, 0.4, 1); }
+  .ot { grid-column: 1 / -1; justify-self: start; padding: 2px 13px 4px; border-radius: 99px; background: var(--plaque); color: #ffe3a4; font-family: var(--font-display); font-weight: 400; font-size: 1.02em; box-shadow: 0 2px 5px rgba(48, 26, 8, 0.45); }
+  .faveur { position: relative; display: flex; align-items: center; gap: 9px; min-height: 66px; padding: 6px 9px 8px 6px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; background: none;
+    border: 0 solid transparent; border-image: var(--etiquette) 60 fill / 20px 24px / 8px 9px stretch; filter: drop-shadow(0 4px 5px rgba(48, 26, 8, 0.4)); transition: transform 0.12s, filter 0.12s; }
+  .faveur:hover { transform: translateY(-3px); filter: drop-shadow(0 6px 7px rgba(48, 26, 8, 0.45)) brightness(1.05); }
+  .faveur:active { transform: scale(0.97); }
+  .faveur i { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: #fff3d0; background: url('/ui/sceau-ocre.webp') center / contain no-repeat; }
+  .faveur i :global(.icon) { width: 23px; height: 23px; margin: 0; filter: drop-shadow(0 1px 1px rgba(80, 40, 6, 0.8)); }
+  .faveur span:not(.kbd) { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .faveur b { font-family: var(--font-display); font-weight: 400; font-size: 1.05em; line-height: 1.1; }
+  .faveur small { font-weight: 700; font-size: 0.8em; line-height: 1.25; color: var(--muted); }
+  .faveur .kbd { position: absolute; right: -4px; top: -7px; opacity: 1; }
+  .sceau { position: absolute; left: -4px; bottom: calc(100% + 10px); width: 52px; height: 52px; padding: 0; border: 0; display: grid; place-items: center; color: #fff3d0; cursor: pointer; background: url('/ui/sceau-ocre.webp') center / contain no-repeat; animation: appel 1.2s ease-in-out infinite; }
+  .sceau :global(.icon) { width: 25px; height: 25px; stroke-width: 3; margin: 0; }
+  @keyframes appel { 50% { transform: scale(1.12); filter: brightness(1.15) drop-shadow(0 0 7px #ffcf5a); } }
+  .touch .offre { grid-template-columns: repeat(2, min(210px, calc(50vw - 16px))); left: -6px; gap: 7px 6px; }
+  .touch .faveur { padding-left: 2px; gap: 5px; }
+  .touch .faveur i { width: 38px; height: 38px; }
+  @media (max-height: 520px) { .ot { display: none; } }
   .bulle { position: absolute; left: 62px; bottom: calc(100% + 12px); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(320px, 74vw); padding: 9px 15px 10px; border-radius: 18px 18px 18px 5px; background: #fffaf0; color: var(--text); font-weight: 800; line-height: 1.3; pointer-events: none;
     box-shadow: 0 0 0 1.5px #c79a4e, 0 8px 18px rgba(48, 26, 8, 0.4); animation: bulle 4.6s ease both; transform-origin: 0 100%; }
   .bulle::after { content: ''; position: absolute; left: 4px; bottom: -9px; width: 16px; height: 12px; background: #fffaf0; clip-path: polygon(0 0, 100% 0, 0 100%); }

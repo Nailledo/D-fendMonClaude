@@ -4,7 +4,7 @@ import { ENEMIES, ENEMY_INDEX, HERO_DETECT, LEAD_PHYS, REGROW_DELAY_S, REGROW_RA
 import { CAMP_CD_S, CAMP_RALLY_R, MERC, POUDRE_DMG, POUDRE_R, PROP_INFO, PropKind, SECRETS } from './data/props';
 import { ITEMS, ITEM_COOLDOWN_S, ITEM_MAX, Item, RENFORT_COUNT, RENFORT_DUR_S, RENFORT_TIERS, perksOf, type Perks } from './data/meta';
 import { HEROES, HERO_EXTRA_HOLD, HERO_MAX_LEVEL, HERO_RESPAWN_S, HERO_XP, SPELLS, sanitizeSpells, type HeroDef } from './data/heroes';
-import { AVENTURIER, SKILL_UNLOCK, buildKit, classOf, heroPassives, heroSkills, heroStatBonus, sanitizeBuild, type ClassDef, type ClassSkill, type HeroBuild, type StatKind } from './data/classes';
+import { AVENTURIER, BOONS, BOON_INDEX, BOON_LEVELS, BOON_RADIUS, SKILL_UNLOCK, buildKit, classOf, heroPassives, heroSkills, heroStatBonus, heroUses, sanitizeBuild, type ClassDef, type ClassSkill, type HeroBuild, type SkillMods, type SkillUse, type StatKind } from './data/classes';
 import { LEVELS, SURVIVAL_START_GOLD, type LevelDef } from './data/levels';
 import { LEVEL_SPEC_A, PROJ_KINDS, SoldierKind, TOWERS, campAura, mineIncome, type TowerLevel } from './data/towers';
 import { buildRuntimeMap, type RuntimeMap } from './mapgen';
@@ -45,6 +45,7 @@ export const enum Ev {
   Recover = 27, // victime, or rendu (bonus compris), x, z (chapardeur rattrapé)
   Escape = 28, // enemyId, victime, or (chapardeur enfui avec son butin)
   Adapt = 29, // type de dégâts appris (0 physique, 1 magie), résistance (%)
+  Boon = 31, // owner, faveur (index de BOONS)
   Prop = 30, // élément de carte, joueur, état (tonneau : 1 ; secret : clics, 255 trouvé), valeur (touchés, or)
 }
 
@@ -204,13 +205,23 @@ export interface Hero {
   /** statistiques de base (classe ou Aventurier) */
   base: HeroBase;
   build: HeroBuild;
-  /** compétences apprises (octet de l'instantané) */
+  /** compétences équipées et éveils (voir buildKit) */
   kit: number;
-  /** bonus des nœuds de statistiques */
+  /** statistiques gagnées : dons des voies et faveurs */
   bonus: Record<StatKind, number>;
-  skills: (ClassSkill | null)[];
-  /** passifs acquis */
+  skills: ClassSkill[];
+  /** ce que le rang et l'éveil apportent à chaque compétence */
+  uses: SkillUse[];
+  /** passifs équipés */
   pas: Set<string>;
+  /** faveurs prises (index de BOONS), et paires qui attendent un choix */
+  boons: number[];
+  offers: [number, number][];
+  /** cadence en plus après certaines compétences : ticks restants, fraction */
+  rageT: number;
+  rage: number;
+  /** dernière vague où Dur à cuire a servi */
+  savedWave: number;
   u: Unit;
   level: number;
   xp: number;
@@ -237,6 +248,8 @@ interface Proj {
   shred: number;
   mortel: number;
   heroXp: Hero | null;
+  /** éveil de la compétence qui a tiré */
+  fx?: SkillMods;
 }
 
 interface Zone {
@@ -250,7 +263,13 @@ interface Zone {
   owner: number;
   air: boolean;
   slow: number;
+  /** éveil de la compétence qui a posé la zone, et son héros */
+  fx?: SkillMods;
+  hero?: Hero;
 }
+
+/** Compétence qui se répète (éveil « écho »). */
+interface Echo { t: number; h: Hero; i: number; x: number; z: number; k: number }
 
 interface SpawnEntry {
   tick: number;
@@ -361,6 +380,8 @@ export class Sim {
   private waveSpawning = false;
   /** bonus de l'arbre de compétences, par joueur */
   private perkMap = new Map<number, Perks>();
+  /** compétences qui vont se répéter */
+  private echoes: Echo[] = [];
   private static NO_PERKS = perksOf(undefined);
 
   constructor(cfg: GameConfig) {
@@ -410,15 +431,11 @@ export class Sim {
       const cls = classOf(build);
       const base: HeroBase = cls ?? AVENTURIER;
       const pas = new Set(heroPassives(build));
-      const bonus = heroStatBonus(build);
-      const armor = Math.min(0.75, base.armor + bonus.armor + (pas.has('enclume') ? 0.15 : 0));
-      const regen = base.regen * (1 + bonus.regen) * (pas.has('enclume') ? 1.6 : 1);
       const ox = (i % 2 === 0 ? -1 : 1) * 0.9 * (i < 2 ? 1 : 2);
-      const u = this.newUnit(HERO_UNIT, p.id, sp.x + ox, sp.z + (i >= 2 ? 1 : 0), base.hp, base.dmg[0], base.dmg[1], armor, base.cooldown / (1 + bonus.rate), regen, null, -1);
-      u.speed = base.speed * (1 + bonus.speed);
-      u.range = base.range > 0 ? base.range + bonus.range + (pas.has('portee') ? 1.5 : 0) : 0;
+      const u = this.newUnit(HERO_UNIT, p.id, sp.x + ox, sp.z + (i >= 2 ? 1 : 0), base.hp, base.dmg[0], base.dmg[1], base.armor, base.cooldown, base.regen, null, -1);
       u.rangedType = base.dmgType;
-      const h: Hero = { owner: p.id, def, cls, base, build, kit: buildKit(build), bonus, skills: heroSkills(build), pas, u, level: 1, xp: 0, cds: [0, 0, 0] };
+      const h: Hero = { owner: p.id, def, cls, base, build, kit: buildKit(build), bonus: heroStatBonus(build), skills: heroSkills(build), uses: heroUses(build), pas, u, level: 1, xp: 0, cds: [0, 0, 0],
+        boons: [], offers: [], rageT: 0, rage: 0, savedWave: -1 };
       u.hero = h;
       this.heroStats(h);
       u.hp = u.maxHp;
@@ -731,6 +748,7 @@ export class Sim {
       this.ev(Ev.Recover, e.victim < 0 ? 255 : e.victim, back, e.x, e.z);
       e.loot = 0;
     }
+    if (hero && this.hasBoon(hero, 'prime')) { const p = this.player(hero.owner); if (p) { p.gold += 2; p.goldEarned += 2; } }
     if (hero && hero.pas.has('moisson') && !hero.u.dead) hero.u.hp = Math.min(hero.u.maxHp, hero.u.hp + hero.u.maxHp * 0.06);
     // Combustion : l'ennemi tué explose (les voisins tués n'explosent pas à leur tour)
     if (hero && hero.pas.has('combustion') && !this.inCombustion) {
@@ -754,7 +772,7 @@ export class Sim {
     let mul = this.scaling.bountyMul;
     if (this.mutations.includes(MUTATION_INDEX.riches)) mul *= 1.3;
     const g = base * mul;
-    for (const p of this.players) if (p.active) { p.gold += g; p.goldEarned += g; }
+    for (const p of this.players) if (p.active) { const own = g * (1 + this.perk(p.id).bounty); p.gold += own; p.goldEarned += own; }
   }
 
   private giveXp(e: Enemy, bounty: number, killer: Hero | null) {
@@ -776,24 +794,57 @@ export class Sim {
     return this.perkMap.get(pid) ?? Sim.NO_PERKS;
   }
 
-  /** Points de vie et dégâts du héros selon son niveau et les bonus de son joueur. */
+  /** Statistiques du héros selon son niveau, les dons de ses voies et ses faveurs. */
   private heroStats(h: Hero) {
-    const d = h.base;
-    const hpMul = 1 + h.bonus.hp;
-    const dmgMul = 1 + h.bonus.dmg;
-    h.u.maxHp = Math.round((d.hp + d.hpPerLevel * (h.level - 1)) * hpMul);
-    h.u.dmgMin = (d.dmg[0] + d.dmgPerLevel * (h.level - 1)) * dmgMul;
-    h.u.dmgMax = (d.dmg[1] + d.dmgPerLevel * (h.level - 1)) * dmgMul;
+    const d = h.base, b = h.bonus, u = h.u;
+    const hard = h.pas.has('enclume');
+    u.maxHp = Math.round((d.hp + d.hpPerLevel * (h.level - 1)) * (1 + b.hp));
+    u.dmgMin = (d.dmg[0] + d.dmgPerLevel * (h.level - 1)) * (1 + b.dmg);
+    u.dmgMax = (d.dmg[1] + d.dmgPerLevel * (h.level - 1)) * (1 + b.dmg);
+    u.armor = Math.min(0.75, d.armor + b.armor + (hard ? 0.15 : 0));
+    u.regen = d.regen * (1 + b.regen) * (hard ? 1.6 : 1);
+    u.cdTicks = Math.max(1, sec(d.cooldown / (1 + b.rate)));
+    u.speed = d.speed * (1 + b.speed);
+    u.range = d.range > 0 ? d.range + b.range + (h.pas.has('portee') ? 1.5 : 0) : 0;
   }
 
   private addXp(h: Hero, xp: number) {
-    h.xp += xp * (1 + h.bonus.xp);
+    h.xp += xp;
     while (h.level < HERO_MAX_LEVEL && h.xp >= HERO_XP[h.level]) {
       h.level++;
       this.heroStats(h);
       h.u.hp = h.u.maxHp;
       this.ev(Ev.LevelUp, h.owner, h.level);
+      if (BOON_LEVELS.includes(h.level)) this.offerBoons(h);
     }
+  }
+
+  /** Deux faveurs au choix, jamais déjà prises ni déjà proposées. Tirage à part : il ne décale pas le hasard de la partie. */
+  private offerBoons(h: Hero) {
+    const out = new Set([...h.boons, ...h.offers.flat()]);
+    const pool = BOONS.map((b, i) => (out.has(i) || (b.only && (b.only === 'melee') !== (h.base.range === 0)) ? -1 : i)).filter((i) => i >= 0);
+    if (pool.length < 2) return;
+    const rng = new Rng((this.cfg.seed ^ Math.imul(h.level * 8 + h.owner + 1, 0x9e3779b1)) >>> 0);
+    const a = pool.splice(rng.int(0, pool.length - 1), 1)[0];
+    h.offers.push([a, rng.pick(pool)]);
+  }
+
+  /** Le joueur prend une des deux faveurs proposées. */
+  private takeBoon(h: Hero, id: number) {
+    if (!h.offers[0]?.includes(id)) return;
+    h.offers.shift();
+    h.boons.push(id);
+    const st = BOONS[id].stats;
+    if (st) {
+      for (const k in st) h.bonus[k as StatKind] += st[k as StatKind] ?? 0;
+      const hp = h.u.maxHp;
+      this.heroStats(h);
+      if (!h.u.dead) h.u.hp += Math.max(0, h.u.maxHp - hp);
+    }
+    this.ev(Ev.Boon, h.owner, id);
+  }
+  private hasBoon(h: Hero, id: string) {
+    return h.boons.includes(BOON_INDEX[id]);
   }
 
   // ------------------------------------------------------------ apparition
@@ -1082,8 +1133,11 @@ export class Sim {
         if (!h || h.u.dead || x === null || z === null || (c.i !== 0 && c.i !== 1 && c.i !== 2)) return;
         const sk = h.skills[c.i];
         if (!sk || h.level < SKILL_UNLOCK[c.i] || h.cds[c.i] > 0) return;
-        h.cds[c.i] = sec(sk.cd * Math.max(0.4, 1 - h.bonus.cd - (h.pas.has('focalisation') ? 0.2 : 0)));
+        const m = h.uses[c.i].mods;
+        h.cds[c.i] = sec(sk.cd * (1 - (m.cd ?? 0)) * Math.max(0.4, 1 - h.bonus.cd - (h.pas.has('focalisation') ? 0.2 : 0)));
         this.heroSkill(h, c.i, sk, x, z);
+        if (m.echo) this.echoes.push({ t: sec(0.7), h, i: c.i, x, z, k: m.echo });
+        if (m.rage) { h.rage = m.rage; h.rageT = sec(6); }
         // Résonance : chaque compétence avance la recharge des autres
         if (h.pas.has('resonance')) for (let k = 0; k < 3; k++) if (k !== c.i) h.cds[k] = Math.max(0, h.cds[k] - sec(2));
         break;
@@ -1155,6 +1209,11 @@ export class Sim {
           this.postMerc(u, i, n);
         });
         this.ev(Ev.Impact, Impact.Rally, this.campRX[i], this.campRZ[i], 10);
+        break;
+      }
+      case 'boon': {
+        const h = this.heroes.find((h) => h.owner === pid);
+        if (h && Number.isInteger(c.b)) this.takeBoon(h, c.b);
         break;
       }
       case 'gift': {
@@ -1431,13 +1490,17 @@ export class Sim {
     }
   }
 
-  private heroSkill(h: Hero, i: number, sk: ClassSkill, x: number, z: number) {
+  /** Lance une compétence. `echo` : puissance d'une répétition (1 : premier lancer). */
+  private heroSkill(h: Hero, i: number, sk: ClassSkill, x: number, z: number, echo = 1) {
     const u = h.u;
     const lvl = h.level;
     const near: Enemy[] = [];
-    // bonus des nœuds « dégâts des compétences » et « invocations »
-    const sm = 1 + h.bonus.skill;
-    const km = 1 + h.bonus.summon;
+    // rang et éveil de la compétence, puis dons des voies : puissance (sm, km), rayon (am), durée (dm), quantité (more)
+    const use = h.uses[i], m = use.mods;
+    const pw = use.pow * echo;
+    const sm = (1 + h.bonus.skill) * pw;
+    const km = (1 + h.bonus.summon) * pw;
+    const am = 1 + (m.area ?? 0), dm = use.dur, more = m.count ?? 0;
     // portée maximale : le point visé est ramené vers le héros
     if (sk.range) {
       const dx = x - u.x, dz = z - u.z, d = Math.sqrt(dx * dx + dz * dz);
@@ -1451,12 +1514,24 @@ export class Sim {
         if (dx * dx + dz * dz < r * r) fn(o);
       }
     };
+    let dealt = 0;
+    /** coup de la compétence : dégâts, puis effets de l'éveil */
+    const hurt = (e: Enemy, dmg: number, type: DmgType, flags = 0, silent = false, explosive = false) => {
+      const d = this.damage(e, dmg, type, h.owner, h, flags, silent, explosive);
+      dealt += d;
+      if (!e.dead) this.afflict(e, m, h);
+      return d;
+    };
+    /** le sol prend feu (éveil) */
+    const burn = (bx: number, bz: number, r: number) => {
+      if (m.burn) this.zones.push({ kind: Impact.FireShell, x: bx, z: bz, r, t: sec(m.burn), dps: (14 + 3 * lvl) * sm, dtype: DmgType.True, owner: h.owner, air: false, slow: 0 });
+    };
     const tough = h.pas.has('ossements');
     const summon = (n: number, life: number) => {
       for (let k = 0; k < n; k++) {
         const a = FORMATION[k % FORMATION.length], ring = 1 + Math.floor(k / FORMATION.length) * 0.6;
         const q = this.placeOut({ x: x + a[0] * ring, z: z + a[1] * ring }, 0.4);
-        const s = this.newUnit(SoldierKind.Squelette, h.owner, q.x, q.z, Math.round((90 + 12 * lvl) * (tough ? 1.4 : 1) * km), (5 + lvl) * km, (9 + lvl) * km, 0.1, 1, 0, null, sec(life + (tough ? 4 : 0)));
+        const s = this.newUnit(SoldierKind.Squelette, h.owner, q.x, q.z, Math.round((90 + 12 * lvl) * (tough ? 1.4 : 1) * km), (5 + lvl) * km, (9 + lvl) * km, 0.1, 1, 0, null, sec(life * dm + (tough ? 4 : 0)));
         s.hx = s.x; s.hz = s.z;
       }
       this.ev(Ev.Impact, Impact.Summon, x, z, n > 2 ? 20 : 12);
@@ -1465,23 +1540,26 @@ export class Sim {
     const poudre = h.pas.has('poudre') ? 1.3 : 1;
     /** zone durable + son effet visuel (rayon et durée transmis au client) */
     const zone = (kind: Impact, zx: number, zz: number, r: number, dur: number, dps: number, dtype: DmgType, air: boolean, slow: number) => {
-      this.zones.push({ kind, x: zx, z: zz, r, t: sec(dur), dps, dtype, owner: h.owner, air, slow });
+      r *= am; dur *= dm;
+      this.zones.push({ kind, x: zx, z: zz, r, t: sec(dur), dps, dtype, owner: h.owner, air, slow, fx: m, hero: h });
       this.ev(Ev.Impact, kind, zx, zz, Math.round(r * 10) + Math.round(dur) * 1000);
     };
     /** explosion de bombe ou de grenade (Poudre noire, Éclats brûlants) */
     const blast = (bx: number, bz: number, r: number, dmg: number, stun: number) => {
+      r *= am;
       for (const e of [...this.enemiesIn(bx, bz, r, false, near)]) {
-        this.damage(e, dmg, DmgType.Phys, h.owner, h, 0, false, true);
+        hurt(e, dmg, DmgType.Phys, 0, false, true);
         if (stun && !e.dead) e.stunT = Math.max(e.stunT, sec(stun));
       }
       this.ev(Ev.Impact, Impact.Shell, bx, bz, Math.round(r * 10));
+      burn(bx, bz, r * 0.85);
       if (h.pas.has('shrapnel')) this.zones.push({ kind: Impact.FireShell, x: bx, z: bz, r: r * 0.8, t: sec(3), dps: (14 + 3 * lvl) * sm, dtype: DmgType.True, owner: h.owner, air: false, slow: 0 });
     };
     const turret = (tx: number, tz: number) => {
       ({ x: tx, z: tz } = this.placeOut({ x: tx, z: tz }, 0.6));
       const k = (h.pas.has('mecanique') ? 1.4 : 1) * km;
       const forge = h.pas.has('forge');
-      const t = this.newUnit(SoldierKind.Tourelle, h.owner, tx, tz, Math.round((220 + 20 * lvl) * k), (10 + 2 * lvl) * k, (16 + 2 * lvl) * k, 0.4, 0.6, 0, null, sec(forge ? 24 : 16));
+      const t = this.newUnit(SoldierKind.Tourelle, h.owner, tx, tz, Math.round((220 + 20 * lvl) * k), (10 + 2 * lvl) * k, (16 + 2 * lvl) * k, 0.4, 0.6, 0, null, sec((forge ? 24 : 16) * dm));
       t.range = 6.5;
       t.speed = 0;
       t.hx = tx; t.hz = tz;
@@ -1507,15 +1585,15 @@ export class Sim {
     switch (sk.id) {
       // ---- aventurier
       case 'coup':
-        for (const e of this.enemiesIn(u.x, u.z, 2.2, false, near)) this.damage(e, (30 + 6 * lvl) * sm, DmgType.Phys, h.owner, h);
+        for (const e of this.enemiesIn(u.x, u.z, 2.2, false, near)) hurt(e, (30 + 6 * lvl) * sm, DmgType.Phys);
         this.ev(Ev.Impact, Impact.Hammer, u.x, u.z, 22);
         break;
       case 'souffle':
-        u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.35);
+        u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.35 * pw);
         this.ev(Ev.Heal, u.x, u.z);
         break;
       case 'elan':
-        for (const e of this.enemiesIn(u.x, u.z, 3.8, false, near)) this.damage(e, (150 + 26 * lvl) * sm, DmgType.Phys, h.owner, h, 1);
+        for (const e of this.enemiesIn(u.x, u.z, 3.8, false, near)) hurt(e, (150 + 26 * lvl) * sm, DmgType.Phys, 1);
         unitsNear(4.5, (o) => { o.shield = Math.max(o.shield, 100 + 10 * lvl); }, true);
         this.ev(Ev.Impact, Impact.Holy, u.x, u.z, 34);
         break;
@@ -1536,7 +1614,7 @@ export class Sim {
           const t = Math.max(0, Math.min(len, (e.x - sx) * dx + (e.z - sz) * dz));
           const px = sx + dx * t - e.x, pz = sz + dz * t - e.z;
           if (px * px + pz * pz < 1.6) {
-            this.damage(e, (45 + 9 * lvl) * sm, DmgType.Phys, h.owner, h);
+            hurt(e, (45 + 9 * lvl) * sm, DmgType.Phys);
             e.stunT = Math.max(e.stunT, sec(0.8));
           }
         }
@@ -1544,41 +1622,41 @@ export class Sim {
         break;
       }
       case 'tourbillon':
-        for (let k = 0; k < 3; k++) for (const e of [...this.enemiesIn(u.x, u.z, 2.6, false, near)]) this.damage(e, (22 + 5 * lvl) * sm, DmgType.Phys, h.owner, h, 0, k > 0);
-        this.ev(Ev.Impact, Impact.Charge, u.x, u.z, 26);
+        for (let k = 0; k < 3 + more; k++) for (const e of [...this.enemiesIn(u.x, u.z, 2.6 * am, false, near)]) hurt(e, (22 + 5 * lvl) * sm, DmgType.Phys, 0, k > 0);
+        this.ev(Ev.Impact, Impact.Charge, u.x, u.z, Math.round(26 * am));
         break;
       case 'ralliement':
-        unitsNear(4.5, (o) => { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.5); o.buffT = sec(6); });
+        unitsNear(4.5, (o) => { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.5 * pw); o.buffT = sec(6 * dm); });
         this.ev(Ev.Heal, u.x, u.z);
         break;
       case 'ethan':
-        for (const e of this.enemiesIn(u.x, u.z, 3.8, false, near)) this.damage(e, (160 + 28 * lvl) * sm, DmgType.Phys, h.owner, h, 1);
-        unitsNear(4.5, (o) => { o.shield = 120 + 10 * lvl; }, true);
-        this.ev(Ev.Impact, Impact.Holy, u.x, u.z, 38);
+        for (const e of this.enemiesIn(u.x, u.z, 3.8 * am, false, near)) hurt(e, (160 + 28 * lvl) * sm, DmgType.Phys, 1);
+        unitsNear(4.5, (o) => { o.shield = Math.max(o.shield, (120 + 10 * lvl) * pw); }, true);
+        this.ev(Ev.Impact, Impact.Holy, u.x, u.z, Math.round(38 * am));
         break;
       // ---- gardien
       case 'marteau':
-        for (const e of this.enemiesIn(u.x, u.z, 2.7, false, near)) {
-          this.damage(e, (50 + 9 * lvl) * sm, DmgType.Phys, h.owner, h);
+        for (const e of this.enemiesIn(u.x, u.z, 2.7 * am, false, near)) {
+          hurt(e, (50 + 9 * lvl) * sm, DmgType.Phys);
           e.stunT = Math.max(e.stunT, sec(2));
         }
-        this.ev(Ev.Impact, Impact.Hammer, u.x, u.z, 27);
+        this.ev(Ev.Impact, Impact.Hammer, u.x, u.z, Math.round(27 * am));
         break;
       case 'defi':
-        for (const e of this.enemiesIn(u.x, u.z, 3.2, false, near)) {
-          this.damage(e, (20 + 5 * lvl) * sm, DmgType.Phys, h.owner, h);
+        for (const e of this.enemiesIn(u.x, u.z, 3.2 * am, false, near)) {
+          hurt(e, (20 + 5 * lvl) * sm, DmgType.Phys);
           e.stunT = Math.max(e.stunT, sec(e.def.boss ? 0.6 : 1.6));
         }
         u.shield = Math.max(u.shield, (110 + 18 * lvl) * sm);
-        this.ev(Ev.Impact, Impact.Rally, u.x, u.z, 32);
+        this.ev(Ev.Impact, Impact.Rally, u.x, u.z, Math.round(32 * am));
         break;
       case 'egide':
-        unitsNear(4.5, (o) => { o.shield = Math.max(o.shield, (70 + 12 * lvl) * sm); }, true);
-        this.ev(Ev.Impact, Impact.Holy, u.x, u.z, 30);
+        unitsNear(4.5 * am, (o) => { o.shield = Math.max(o.shield, (70 + 12 * lvl) * sm); }, true);
+        this.ev(Ev.Impact, Impact.Holy, u.x, u.z, Math.round(30 * am));
         break;
       case 'rempart':
-        unitsNear(4.5, (o) => { o.shield = Math.max(o.shield, 200 + 25 * lvl); }, true);
-        for (const e of this.enemiesIn(u.x, u.z, 3.5, false, near)) e.stunT = Math.max(e.stunT, sec(e.def.boss ? 1 : 2.5));
+        unitsNear(4.5, (o) => { o.shield = Math.max(o.shield, (200 + 25 * lvl) * pw); }, true);
+        for (const e of this.enemiesIn(u.x, u.z, 3.5 * am, false, near)) { e.stunT = Math.max(e.stunT, sec(e.def.boss ? 1 : 2.5)); this.afflict(e, m, h); }
         this.ev(Ev.Impact, Impact.Holy, u.x, u.z, 35);
         break;
       // ---- archer
@@ -1591,7 +1669,7 @@ export class Sim {
           const t = (e.x - u.x) * dx + (e.z - u.z) * dz;
           if (t < 0 || t > 13) continue;
           const px = u.x + dx * t - e.x, pz = u.z + dz * t - e.z;
-          if (px * px + pz * pz < 0.9) this.damage(e, (85 + 12 * lvl) * sm, DmgType.Phys, h.owner, h, 1);
+          if (px * px + pz * pz < 0.9) hurt(e, (85 + 12 * lvl) * sm, DmgType.Phys, 1);
         }
         break;
       }
@@ -1602,55 +1680,61 @@ export class Sim {
         if (!best) break;
         const flight = this.flightTicks(u.x, u.z, best.x, best.z, 26);
         const pr = this.mkProj(FIRE_HERO_ARROW, null, h.owner, best, best.x, best.z, flight, (170 + 26 * lvl) * sm, DmgType.Phys, 0, true, h);
+        pr.fx = m;
         this.projs.push(pr);
         this.ev(Ev.Fire, FIRE_HERO_ARROW, Src.Hero, h.owner, best.id, best.x, best.z, flight);
         break;
       }
       case 'pluie':
-        this.zones.push({ kind: Impact.ArrowRain, x, z, r: 2.3, t: sec(3), dps: (32 + 5 * lvl) * sm, dtype: DmgType.Phys, owner: h.owner, air: true, slow: 0 });
-        this.ev(Ev.Impact, Impact.ArrowRain, x, z, 23);
+        this.zones.push({ kind: Impact.ArrowRain, x, z, r: 2.3 * am, t: sec(3 * dm), dps: (32 + 5 * lvl) * sm, dtype: DmgType.Phys, owner: h.owner, air: true, slow: 0, fx: m, hero: h });
+        this.ev(Ev.Impact, Impact.ArrowRain, x, z, Math.round(23 * am));
         break;
       case 'aube':
-        for (const e of this.enemiesIn(u.x, u.z, 9, true, near)) this.damage(e, (120 + 18 * lvl) * sm, DmgType.Phys, h.owner, h, 1);
+        for (const e of this.enemiesIn(u.x, u.z, 9, true, near)) hurt(e, (120 + 18 * lvl) * sm, DmgType.Phys, 1);
         this.ev(Ev.Impact, Impact.Dawn, u.x, u.z, 90);
         break;
       // ---- mage
       case 'boule':
-        for (const e of [...this.enemiesIn(x, z, 1.9, true, near)]) this.damage(e, (55 + 10 * lvl) * sm, DmgType.Magic, h.owner, h, 0, false, true);
-        this.ev(Ev.Impact, Impact.FireShell, x, z, 19);
+        for (const e of [...this.enemiesIn(x, z, 1.9 * am, true, near)]) hurt(e, (55 + 10 * lvl) * sm, DmgType.Magic, 0, false, true);
+        burn(x, z, 1.7 * am);
+        this.ev(Ev.Impact, Impact.FireShell, x, z, Math.round(19 * am));
         break;
       case 'flammes':
-        this.zones.push({ kind: Impact.FireShell, x, z, r: 2.4, t: sec(4), dps: (30 + 6 * lvl) * sm, dtype: DmgType.Magic, owner: h.owner, air: false, slow: 0 });
-        this.ev(Ev.Impact, Impact.FireShell, x, z, 24);
+        this.zones.push({ kind: Impact.FireShell, x, z, r: 2.4 * am, t: sec(4 * dm), dps: (30 + 6 * lvl) * sm, dtype: DmgType.Magic, owner: h.owner, air: false, slow: 0, fx: m, hero: h });
+        this.ev(Ev.Impact, Impact.FireShell, x, z, Math.round(24 * am));
         break;
       case 'nova':
         for (const e of [...this.enemiesIn(u.x, u.z, 3, true, near)]) {
-          this.damage(e, (40 + 8 * lvl) * sm, DmgType.Magic, h.owner, h);
-          if (!e.dead) e.stunT = Math.max(e.stunT, sec(e.def.boss ? 0.8 : 2));
+          hurt(e, (40 + 8 * lvl) * sm, DmgType.Magic);
+          if (!e.dead) e.stunT = Math.max(e.stunT, sec((e.def.boss ? 0.8 : 2) * dm));
         }
         this.ev(Ev.Impact, Impact.Frost, u.x, u.z, 30);
         break;
       case 'meteore': {
         const flight = sec(1.1);
-        this.projs.push(this.mkProj(FIRE_METEOR, null, h.owner, null, x, z, flight, (260 + 30 * lvl) * sm, DmgType.Magic, 3, false, h));
+        const pr = this.mkProj(FIRE_METEOR, null, h.owner, null, x, z, flight, (260 + 30 * lvl) * sm, DmgType.Magic, 3 * am, false, h);
+        pr.fx = m;
+        this.projs.push(pr);
         this.ev(Ev.Fire, FIRE_METEOR, Src.Sky, h.owner, 0xffff, x, z, flight);
         break;
       }
       // ---- nécromancien
-      case 'os': summon(h.pas.has('legion') ? 3 : 2, 14); break;
-      case 'armee': summon(h.pas.has('legion') ? 8 : 6, 18); break;
+      case 'os': summon((h.pas.has('legion') ? 3 : 2) + more, 14); break;
+      case 'armee': summon((h.pas.has('legion') ? 8 : 6) + more, 18); break;
       case 'golem': {
-        ({ x, z } = this.placeOut({ x, z }, 0.7));
-        const g = this.newUnit(SoldierKind.Squelette, h.owner, x, z, Math.round((420 + 45 * lvl) * (tough ? 1.4 : 1) * km), (16 + 3 * lvl) * km, (26 + 3 * lvl) * km, 0.35, 1.2, 0, null, sec(20 + (tough ? 4 : 0)));
-        g.hx = x; g.hz = z;
-        this.ev(Ev.Impact, Impact.Summon, x, z, 22);
+        for (let k = 0; k <= more; k++) {
+          const q = this.placeOut({ x: x + k * 1.3, z: z + k * 0.5 }, 0.7);
+          const g = this.newUnit(SoldierKind.Squelette, h.owner, q.x, q.z, Math.round((420 + 45 * lvl) * (tough ? 1.4 : 1) * km), (16 + 3 * lvl) * km, (26 + 3 * lvl) * km, 0.35, 1.2, 0, null, sec(20 * dm + (tough ? 4 : 0)));
+          g.hx = q.x; g.hz = q.z;
+          this.ev(Ev.Impact, Impact.Summon, q.x, q.z, 22);
+        }
         break;
       }
       case 'drain': {
         let total = 0;
-        for (const e of this.enemiesIn(u.x, u.z, 3.6, true, near)) total += this.damage(e, (32 + 7 * lvl) * sm, DmgType.Magic, h.owner, h);
+        for (const e of this.enemiesIn(u.x, u.z, 3.6 * am, true, near)) total += hurt(e, (32 + 7 * lvl) * sm, DmgType.Magic);
         u.hp = Math.min(u.maxHp, u.hp + total * 0.5);
-        this.ev(Ev.Impact, Impact.Drain, u.x, u.z, 36);
+        this.ev(Ev.Impact, Impact.Drain, u.x, u.z, Math.round(36 * am));
         break;
       }
       // ---- artificier
@@ -1658,29 +1742,29 @@ export class Sim {
         blast(x, z, 2.2 * catalyse * poudre, (60 + 10 * lvl) * sm, 0.7);
         break;
       case 'acide': {
-        const r = 2 * catalyse;
-        this.zones.push({ kind: Impact.Lava, x, z, r, t: sec(catalyse > 1 ? 6 : 4), dps: (26 + 5 * lvl) * sm, dtype: DmgType.True, owner: h.owner, air: false, slow: 0.35 });
+        const r = 2 * catalyse * am;
+        this.zones.push({ kind: Impact.Lava, x, z, r, t: sec((catalyse > 1 ? 6 : 4) * dm), dps: (26 + 5 * lvl) * sm, dtype: DmgType.True, owner: h.owner, air: false, slow: 0.35, fx: m, hero: h });
         this.ev(Ev.Impact, Impact.Lava, x, z, Math.round(r * 10));
         break;
       }
       case 'tourelle':
-        turret(x, z);
+        for (let k = 0; k <= more; k++) turret(x + k * 1.3, z + k * 0.5);
         break;
       case 'transmutation': {
         const p = this.players.find((q) => q.id === h.owner);
         for (const e of [...this.enemiesIn(x, z, 2.8, true, near)]) {
-          this.damage(e, (200 + 25 * lvl) * sm, DmgType.True, h.owner, h, 1, false, true);
-          if (p) { p.gold += 3; p.goldEarned += 3; }
+          hurt(e, (200 + 25 * lvl) * sm, DmgType.True, 1, false, true);
+          if (p) { p.gold += 3 + more; p.goldEarned += 3 + more; }
         }
         this.ev(Ev.Impact, Impact.Arcane, x, z, 28);
         break;
       }
       // ---- routes ajoutées : épéiste
       case 'lames': {
-        // les six ennemis les plus solides autour de lui
-        const pool = [...this.enemiesIn(u.x, u.z, 6, true, near)].filter((e) => this.visible(e)).sort((a, b) => b.hp - a.hp || a.id - b.id).slice(0, 6);
+        // les six ennemis les plus solides autour de lui (neuf avec Mille et une lames)
+        const pool = [...this.enemiesIn(u.x, u.z, 6 * am, true, near)].filter((e) => this.visible(e)).sort((a, b) => b.hp - a.hp || a.id - b.id).slice(0, 6 + more);
         for (const e of pool) {
-          this.damage(e, (130 + 22 * lvl) * sm, DmgType.Phys, h.owner, h, 1);
+          hurt(e, (130 + 22 * lvl) * sm, DmgType.Phys, 1);
           this.ev(Ev.Impact, Impact.Blades, e.x, e.z, 12);
         }
         this.ev(Ev.Impact, Impact.Charge, u.x, u.z, 30);
@@ -1688,7 +1772,7 @@ export class Sim {
       }
       case 'onde':
         line(8, 1.4, false, (e) => {
-          this.damage(e, (55 + 10 * lvl) * sm, DmgType.Phys, h.owner, h);
+          hurt(e, (55 + 10 * lvl) * sm, DmgType.Phys);
           if (e.dead || e.def.boss || e.flying) return;
           // repoussé en arrière sur son chemin
           for (const o of [...e.blockers]) this.release(o);
@@ -1706,23 +1790,24 @@ export class Sim {
         break;
       // ---- gardien
       case 'seisme':
-        for (const e of [...this.enemiesIn(u.x, u.z, 3.3, false, near)]) {
-          this.damage(e, (42 + 8 * lvl) * sm, DmgType.Phys, h.owner, h);
+        for (const e of [...this.enemiesIn(u.x, u.z, 3.3 * am, false, near)]) {
+          hurt(e, (42 + 8 * lvl) * sm, DmgType.Phys);
           if (!e.dead) { e.slowMul = Math.min(e.slowMul, 0.5); e.slowT = Math.max(e.slowT, sec(3)); }
         }
-        this.ev(Ev.Impact, Impact.Quake, u.x, u.z, 33);
+        burn(u.x, u.z, 3 * am);
+        this.ev(Ev.Impact, Impact.Quake, u.x, u.z, Math.round(33 * am));
         break;
       case 'colere':
-        for (let k = 0; k < 3; k++) for (const e of [...this.enemiesIn(u.x, u.z, 3.8, false, near)]) {
-          this.damage(e, (70 + 12 * lvl) * sm, DmgType.Phys, h.owner, h, k === 2 ? 1 : 0, k === 1);
+        for (let k = 0; k < 3; k++) for (const e of [...this.enemiesIn(u.x, u.z, 3.8 * am, false, near)]) {
+          hurt(e, (70 + 12 * lvl) * sm, DmgType.Phys, k === 2 ? 1 : 0, k === 1);
           if (!e.dead) e.stunT = Math.max(e.stunT, sec(e.def.boss ? 1 : 3));
         }
-        this.ev(Ev.Impact, Impact.Hammer, u.x, u.z, 38);
-        this.ev(Ev.Impact, Impact.Quake, u.x, u.z, 38);
+        this.ev(Ev.Impact, Impact.Hammer, u.x, u.z, Math.round(38 * am));
+        this.ev(Ev.Impact, Impact.Quake, u.x, u.z, Math.round(38 * am));
         break;
       case 'sanctuaire':
-        unitsNear(5, (o) => { o.hp = o.maxHp; o.shield = Math.max(o.shield, (120 + 15 * lvl) * sm); }, true);
-        this.ev(Ev.Impact, Impact.Sanctuary, u.x, u.z, 50);
+        unitsNear(5 * am, (o) => { o.hp = o.maxHp; o.shield = Math.max(o.shield, (120 + 15 * lvl) * sm); }, true);
+        this.ev(Ev.Impact, Impact.Sanctuary, u.x, u.z, Math.round(50 * am));
         break;
       // ---- archer
       case 'jugement': {
@@ -1730,21 +1815,25 @@ export class Sim {
         for (const e of this.enemies) if (this.targetable(e, true) && this.visible(e) && (!best || e.hp > best.hp)) best = e;
         if (!best) break;
         const flight = sec(0.5);
-        this.projs.push(this.mkProj(FIRE_HERO_ARROW, null, h.owner, best, best.x, best.z, flight, (320 + 45 * lvl) * sm, DmgType.True, 0, true, h));
+        const pr = this.mkProj(FIRE_HERO_ARROW, null, h.owner, best, best.x, best.z, flight, (320 + 45 * lvl) * sm, DmgType.True, 0, true, h);
+        pr.fx = m;
+        this.projs.push(pr);
         this.ev(Ev.Fire, FIRE_HERO_ARROW, Src.Sky, h.owner, best.id, best.x, best.z, flight);
         this.ev(Ev.Impact, Impact.Dawn, best.x, best.z, 14);
         break;
       }
       case 'piege':
-        ({ x, z } = this.placeOut({ x, z }, 0.5));
-        zone(Impact.Trap, x, z, 1.4, 6, (24 + 5 * lvl) * sm, DmgType.Phys, false, 0.75);
+        for (let k = 0; k <= more; k++) {
+          const q = this.placeOut({ x: x + k * 1.8, z: z + k * 0.8 }, 0.5);
+          zone(Impact.Trap, q.x, q.z, 1.4, 6, (24 + 5 * lvl) * sm, DmgType.Phys, false, 0.75);
+        }
         break;
       case 'filet':
-        for (const e of [...this.enemiesIn(x, z, 3, true, near)]) {
-          this.damage(e, (70 + 12 * lvl) * sm, DmgType.Phys, h.owner, h);
-          if (!e.dead) e.stunT = Math.max(e.stunT, sec(e.def.boss ? 1 : 3));
+        for (const e of [...this.enemiesIn(x, z, 3 * am, true, near)]) {
+          hurt(e, (70 + 12 * lvl) * sm, DmgType.Phys);
+          if (!e.dead) e.stunT = Math.max(e.stunT, sec((e.def.boss ? 1 : 3) * dm));
         }
-        this.ev(Ev.Impact, Impact.Net, x, z, 30 + 3000);
+        this.ev(Ev.Impact, Impact.Net, x, z, Math.round(30 * am) + Math.round(3 * dm) * 1000);
         break;
       // ---- mage
       case 'blizzard':
@@ -1760,11 +1849,11 @@ export class Sim {
         }
         const hit = new Set<Enemy>();
         let px = u.x, pz = u.z, dmg = (80 + 14 * lvl) * sm;
-        while (cur && hit.size < 6) {
+        while (cur && hit.size < 6 + more) {
           hit.add(cur);
           this.ev(Ev.Impact, Impact.Bolt, cur.x, cur.z, Math.round(Math.min(60, Math.hypot(cur.x - px, cur.z - pz)) * 10));
           px = cur.x; pz = cur.z;
-          this.damage(cur, dmg, DmgType.Magic, h.owner, h);
+          hurt(cur, dmg, DmgType.Magic);
           dmg *= 0.88;
           let next: Enemy | null = null, nb = 3.5 * 3.5;
           for (const e of this.enemies) {
@@ -1777,9 +1866,9 @@ export class Sim {
         break;
       }
       case 'prison':
-        for (const e of this.enemiesIn(x, z, 2.8, true, near)) {
-          e.stunT = Math.max(e.stunT, sec(e.def.boss ? 1 : 3));
-          e.curse = Math.max(e.curseT > 0 ? e.curse : 0, 0.3);
+        for (const e of this.enemiesIn(x, z, 2.8 * am, true, near)) {
+          e.stunT = Math.max(e.stunT, sec((e.def.boss ? 1 : 3) * dm));
+          e.curse = Math.max(e.curseT > 0 ? e.curse : 0, 0.3 * pw);
           e.curseT = Math.max(e.curseT, sec(9));
         }
         this.ev(Ev.Impact, Impact.Arcane, x, z, 28);
@@ -1788,7 +1877,7 @@ export class Sim {
       // ---- nécromancien
       case 'faux': {
         let total = 0;
-        for (const e of [...this.enemiesIn(u.x, u.z, 4, true, near)]) total += this.damage(e, (140 + 22 * lvl) * sm, DmgType.Magic, h.owner, h, 1);
+        for (const e of [...this.enemiesIn(u.x, u.z, 4 * am, true, near)]) total += hurt(e, (140 + 22 * lvl) * sm, DmgType.Magic, 1);
         u.hp = Math.min(u.maxHp, u.hp + total * 0.5);
         this.ev(Ev.Impact, Impact.Drain, u.x, u.z, 40);
         this.ev(Ev.Impact, Impact.Blades, u.x, u.z, 40);
@@ -1800,38 +1889,43 @@ export class Sim {
         break;
       }
       case 'malediction':
-        for (const e of this.enemiesIn(x, z, 3, true, near)) {
-          e.curse = Math.max(e.curseT > 0 ? e.curse : 0, 0.4);
-          e.curseT = Math.max(e.curseT, sec(8));
+        for (const e of this.enemiesIn(x, z, 3 * am, true, near)) {
+          e.curse = Math.max(e.curseT > 0 ? e.curse : 0, 0.4 * pw);
+          e.curseT = Math.max(e.curseT, sec(8 * dm));
           e.slowMul = Math.min(e.slowMul, 0.6);
-          e.slowT = Math.max(e.slowT, sec(8));
+          e.slowT = Math.max(e.slowT, sec(8 * dm));
         }
-        this.ev(Ev.Impact, Impact.Curse, x, z, 30 + 8000);
+        this.ev(Ev.Impact, Impact.Curse, x, z, Math.round(30 * am) + Math.round(8 * dm) * 1000);
         break;
       // ---- artificier
       case 'usine':
-        for (let k = 0; k < 3; k++) {
-          const a = (k / 3) * Math.PI * 2 + Math.PI / 2;
+        for (let k = 0; k < 3 + more; k++) {
+          const a = (k / (3 + more)) * Math.PI * 2 + Math.PI / 2;
           turret(x + Math.cos(a) * 1.3, z + Math.sin(a) * 1.3);
         }
         break;
       case 'grenades': {
         const dx = x - u.x, dz = z - u.z;
-        for (let k = 1; k <= 3; k++) blast(u.x + (dx * k) / 3, u.z + (dz * k) / 3, 1.6 * poudre, (48 + 9 * lvl) * sm, 0);
+        const n = 3 + more;
+        for (let k = 1; k <= n; k++) blast(u.x + (dx * k) / n, u.z + (dz * k) / n, 1.6 * poudre, (48 + 9 * lvl) * sm, 0);
         break;
       }
       case 'barrage': {
         const kind = PROJ_KINDS.indexOf('fireshell');
-        for (let k = 0; k < 8; k++) {
+        for (let k = 0; k < 8 + more; k++) {
           const a = this.rng.next() * Math.PI * 2, d = Math.sqrt(this.rng.next()) * 2.6;
           const bx = x + Math.cos(a) * d, bz = z + Math.sin(a) * d;
           const flight = sec(0.6 + k * 0.22);
-          this.projs.push(this.mkProj(kind, null, h.owner, null, bx, bz, flight, (75 + 11 * lvl) * sm, DmgType.Phys, 1.7, false, h));
+          const pr = this.mkProj(kind, null, h.owner, null, bx, bz, flight, (75 + 11 * lvl) * sm, DmgType.Phys, 1.7, false, h);
+          pr.fx = m;
+          this.projs.push(pr);
           this.ev(Ev.Fire, kind, Src.Sky, h.owner, 0xffff, bx, bz, flight);
         }
         break;
       }
     }
+    if (m.leech && dealt > 0) u.hp = Math.min(u.maxHp, u.hp + dealt * m.leech);
+    if (m.shield) unitsNear(4.5 * am, (o) => { o.shield = Math.max(o.shield, u.maxHp * m.shield! * echo); }, true);
   }
 
   // ------------------------------------------------------------ projectiles
@@ -1861,9 +1955,16 @@ export class Sim {
     return s;
   }
 
+  /** Doctrines de l'atelier : archers contre les volants, mages contre les blindés. */
+  private doctrineDmg(t: Tower, pk: Perks, e: Enemy) {
+    if (t.fam === 'archer' && e.flying) return 1 + pk.airDmg;
+    if (t.fam === 'mage' && e.armor >= 0.3) return 1 + pk.mageArmored;
+    return 1;
+  }
+
   private fireTower(t: Tower, lvl: TowerLevel, target: Enemy) {
     const pk = this.perk(t.owner);
-    const dmg = this.rollDmg(lvl.dmg[0], lvl.dmg[1]) * (1 + pk.dmg[t.fi] + t.auraDmg);
+    const dmg = this.rollDmg(lvl.dmg[0], lvl.dmg[1]) * (1 + pk.dmg[t.fi] + t.auraDmg) * this.doctrineDmg(t, pk, target);
     const splash = (lvl.splash ?? 0) * (1 + pk.splash);
     if (lvl.proj === 'tesla') {
       const chainN = (lvl.chain ?? 1) + (t.level === 4 ? lvl.skills![0].values[t.sk[0] - 1] ?? 0 : 0);
@@ -1898,6 +1999,7 @@ export class Sim {
     }
     const p = this.mkProj(kind, t, t.owner, lvl.splash ? null : target, tx, tz, flight, dmg, lvl.dmgType, splash, lvl.hitsAir, null);
     if (lvl.slow) { p.slowF = lvl.slow[0]; p.slowT = sec(lvl.slow[1]); }
+    else if (t.fam === 'mage' && pk.mageSlow) { p.slowF = pk.mageSlow; p.slowT = sec(1); }
     if (lvl.burn) { p.burn = lvl.burn[0]; p.burnT = sec(lvl.burn[1]); }
     if (t.level >= 3 && lvl.skills) {
       const r0 = t.sk[0], r1 = t.sk[1];
@@ -1914,12 +2016,17 @@ export class Sim {
   private resolveProj(p: Proj) {
     if (p.splash > 0) {
       const near = this.enemiesIn(p.tx, p.tz, p.splash, p.air);
-      for (const e of near) this.applyHit(p, e, true);
+      const daze = p.tower?.fam === 'artillery' ? this.perk(p.owner).shellStun : 0;
+      for (const e of near) {
+        this.applyHit(p, e, true);
+        if (daze && !e.dead && this.rng.next() < daze) e.stunT = Math.max(e.stunT, sec(e.def.boss ? 0.2 : 0.6));
+      }
       const rock = p.tower?.fam === 'artillery' && p.tower.level < LEVEL_SPEC_A && p.kind === PROJ_KINDS.indexOf('shell');
       const kind = p.kind === FIRE_METEOR ? Impact.Meteor : p.kind === PROJ_KINDS.indexOf('fireshell') ? Impact.FireShell : p.kind === FIRE_FRAG ? Impact.Frag : rock ? Impact.Rock : Impact.Shell;
       this.ev(Ev.Impact, kind, p.tx, p.tz, Math.round(p.splash * 10));
-      if (p.burn > 0 || p.kind === FIRE_METEOR) {
-        this.zones.push({ kind: Impact.FireShell, x: p.tx, z: p.tz, r: p.splash * 0.85, t: p.burnT || sec(3), dps: p.burn || 12, dtype: DmgType.True, owner: p.owner, air: false, slow: 0 });
+      const hot = p.fx?.burn && p.heroXp;
+      if (hot || p.burn > 0 || p.kind === FIRE_METEOR) {
+        this.zones.push({ kind: Impact.FireShell, x: p.tx, z: p.tz, r: p.splash * 0.85, t: hot ? sec(p.fx!.burn!) : p.burnT || sec(3), dps: hot ? 14 + 3 * p.heroXp!.level : p.burn || 12, dtype: DmgType.True, owner: p.owner, air: false, slow: 0 });
       }
       return;
     }
@@ -1947,6 +2054,7 @@ export class Sim {
     if (p.slowF) { e.slowMul = Math.min(e.slowMul, 1 - Math.min(0.85, p.slowF * (wet ? RAIN_FROST : 1))); e.slowT = Math.max(e.slowT, p.slowT); }
     if (p.poison && !lead) { e.poisonDps = p.poison; e.poisonT = sec(4); }
     if (p.shred) { e.shred = p.shred; e.shredT = sec(4); }
+    if (p.fx && p.heroXp) this.afflict(e, p.fx, p.heroXp);
   }
 
   // ------------------------------------------------------------ boucle
@@ -2065,9 +2173,35 @@ export class Sim {
       if (kind === 'def') {
         if (h.pas.has('vaillant')) m *= 0.85;
         if (h.pas.has('garde')) m *= 0.8;
-      } else if (h.pas.has('inspiration')) m *= 1.25;
+        if (this.hasBoon(h, 'meneur')) m *= 0.9;
+      } else {
+        if (h.pas.has('inspiration')) m *= 1.25;
+        if (this.hasBoon(h, 'meneur')) m *= 1.15;
+      }
     }
     return m;
+  }
+
+  /** Cadence en plus d'une tour proche d'un héros Porte-étendard. */
+  private banner(t: Tower) {
+    for (const h of this.heroes) {
+      if (h.u.dead || !this.hasBoon(h, 'etendard')) continue;
+      const dx = h.u.x - t.x, dz = h.u.z - t.z;
+      if (dx * dx + dz * dz < BOON_RADIUS * BOON_RADIUS) return 0.1;
+    }
+    return 0;
+  }
+
+  /** Effets d'un éveil sur un ennemi touché par la compétence. */
+  private afflict(e: Enemy, m: SkillMods, h: Hero) {
+    if (m.exec && !e.def.boss && e.hp < e.maxHp * m.exec) {
+      this.damage(e, e.hp * 1.5, DmgType.True, h.owner, h, 2);
+      if (e.dead) return;
+    }
+    if (m.stun) e.stunT = Math.max(e.stunT, sec(e.def.boss ? m.stun * 0.4 : m.stun));
+    if (m.slow) { e.slowMul = Math.min(e.slowMul, 1 - m.slow); e.slowT = Math.max(e.slowT, sec(3)); }
+    if (m.shred) { e.shred = Math.max(e.shred, m.shred); e.shredT = Math.max(e.shredT, sec(5)); }
+    if (m.curse) { e.curse = Math.max(e.curseT > 0 ? e.curse : 0, m.curse); e.curseT = Math.max(e.curseT, sec(4)); }
   }
 
   /** Un soldat est-il près d'un héros à Présence apaisante ? */
@@ -2271,6 +2405,12 @@ export class Sim {
       d -= a;
     }
     u.hp -= d;
+    // Dur à cuire : une fois par vague, un coup mortel ne l'est pas
+    if (u.hp <= 0 && u.hero && u.hero.savedWave !== this.waveIdx && this.hasBoon(u.hero, 'tenace')) {
+      u.hero.savedWave = this.waveIdx;
+      u.hp = u.maxHp * 0.4;
+      this.ev(Ev.Heal, u.x, u.z);
+    }
     if (u.hp <= 0) this.killUnit(u);
   }
 
@@ -2288,6 +2428,11 @@ export class Sim {
       const sd = TOWERS[u.tower.fam][u.tower.level].soldiers!;
       u.respawnT = Math.max(1, sec(sd.respawn * (1 - this.perk(u.owner).soldierRespawn)));
     } else u.life = 0;
+  }
+
+  /** Ticks entre deux attaques (plus vite pendant une compétence qui enrage). */
+  private attackTicks(u: Unit) {
+    return u.hero && u.hero.rageT > 0 ? Math.max(1, Math.round(u.cdTicks / (1 + u.hero.rage))) : u.cdTicks;
   }
 
   private stepUnits() {
@@ -2403,7 +2548,7 @@ export class Sim {
         if (dx * dx + dz * dz <= reach * reach) {
           u.fighting = true;
           if (u.cdT <= 0) {
-            u.cdT = u.cdTicks;
+            u.cdT = this.attackTicks(u);
             let dmg = this.rollDmg(u.dmgMin, u.dmgMax) * (u.buffT > 0 ? 1.5 : 1) * (1 + (t ? t.auraDmg : 0));
             let flags = 0;
             if (t && t.level === 4 && t.sk[1] > 0 && this.rng.next() < TOWERS.barracks[4].skills![1].values[t.sk[1] - 1]) { dmg *= 2; flags = 1; }
@@ -2423,7 +2568,7 @@ export class Sim {
           tgt = dx * dx + dz * dz <= u.range * u.range ? u.focus : null;
         } else tgt = this.findTarget(u.x, u.z, u.range, true);
         if (tgt) {
-          u.cdT = u.cdTicks;
+          u.cdT = this.attackTicks(u);
           const h = u.hero;
           const flask = !!h && h.pas.has('instable');
           const kind = h ? (flask ? PROJ_KINDS.indexOf('shell') : h.base.dmgType === DmgType.Magic || h.cls?.id === 'artificier' ? FIRE_HERO_BOLT : FIRE_HERO_ARROW) : FIRE_TURRET;
@@ -2450,6 +2595,8 @@ export class Sim {
       }
       // régénération hors combat
       if (!u.target && u.hp < u.maxHp && u.regen > 0) u.hp = Math.min(u.maxHp, u.hp + u.regen * DT);
+      // Infirmiers (atelier) : les soldats des casernes se soignent même en combat
+      if (t && u.hp < u.maxHp) { const heal = this.perk(u.owner).soldierHeal; if (heal) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * heal * DT); }
       // Présence apaisante : les soldats proches d'un gardien se soignent même en combat
       if (u.kind !== HERO_UNIT && u.hp < u.maxHp && this.soothed(u)) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.02 * DT);
     }
@@ -2467,7 +2614,7 @@ export class Sim {
       let range = lvl.range * (1 + pk.range[t.fi] + t.auraRange);
       if (t.fam === 'archer' && t.level === 3 && s1) range += lvl.skills![1].values[s1 - 1];
       // la nuit, les archers loin d'une torche ou d'un campement voient moins loin
-      if (t.fam === 'archer' && this.night && !this.lit(t.x, t.z)) range *= NIGHT_RANGE;
+      if (t.fam === 'archer' && this.night && !pk.nightEye && !this.lit(t.x, t.z)) range *= NIGHT_RANGE;
       if (t.fam === 'barracks') {
         // Rôdeurs : bond
         if (t.level === 4 && s0 && --t.s1T <= 0) {
@@ -2496,7 +2643,7 @@ export class Sim {
             for (let k = 0; k < n; k++) {
               const e = targets[k % targets.length];
               const flight = this.flightTicks(t.x, t.z, e.x, e.z, 22);
-              const p = this.mkProj(0, t, t.owner, e, e.x, e.z, flight, this.rollDmg(lvl.dmg[0], lvl.dmg[1]) * (1 + pk.dmg[t.fi] + t.auraDmg), DmgType.Phys, 0, true, null);
+              const p = this.mkProj(0, t, t.owner, e, e.x, e.z, flight, this.rollDmg(lvl.dmg[0], lvl.dmg[1]) * (1 + pk.dmg[t.fi] + t.auraDmg) * this.doctrineDmg(t, pk, e), DmgType.Phys, 0, true, null);
               if (s0) p.poison = sk0.values[s0 - 1];
               this.projs.push(p);
               this.ev(Ev.Fire, 0, Src.Tower, t.id, e.id, e.x, e.z, flight);
@@ -2569,7 +2716,7 @@ export class Sim {
       t.aim = tgt;
       if (!tgt) continue;
       this.fireTower(t, lvl, tgt);
-      t.cdT = sec(lvl.cooldown / (1 + pk.rate[t.fi] + t.auraRate));
+      t.cdT = sec(lvl.cooldown / (1 + pk.rate[t.fi] + t.auraRate + this.banner(t)));
       if (lvl.burst) { t.burstLeft = lvl.burst - 1; t.burstT = 2; }
     }
   }
@@ -2598,6 +2745,7 @@ export class Sim {
       for (const e of this.enemiesIn(z.x, z.z, z.r, z.air, near)) {
         this.damage(e, dps * DT, z.dtype, z.owner, null, 0, true);
         if (slow) { e.slowMul = Math.min(e.slowMul, 1 - slow); e.slowT = Math.max(e.slowT, 2); }
+        if (z.fx && z.hero && !e.dead) this.afflict(e, z.fx, z.hero);
       }
       if (fire) z.t--;
       if (--z.t <= 0) { this.zones[i] = this.zones[this.zones.length - 1]; this.zones.pop(); }
@@ -2611,7 +2759,17 @@ export class Sim {
       if (p.spellCd[1] > 0) p.spellCd[1]--;
       if (p.itemCd > 0) p.itemCd--;
     }
-    for (const h of this.heroes) for (let i = 0; i < 3; i++) if (h.cds[i] > 0) h.cds[i]--;
+    for (const h of this.heroes) {
+      for (let i = 0; i < 3; i++) if (h.cds[i] > 0) h.cds[i]--;
+      if (h.rageT > 0) h.rageT--;
+    }
+    // échos : la compétence repart d'elle-même, du point où se trouve le héros
+    for (let k = this.echoes.length - 1; k >= 0; k--) {
+      const e = this.echoes[k];
+      if (--e.t > 0) continue;
+      this.echoes.splice(k, 1);
+      if (!e.h.u.dead) this.heroSkill(e.h, e.i, e.h.skills[e.i], e.x, e.z, e.k);
+    }
   }
 
   private cleanup() {

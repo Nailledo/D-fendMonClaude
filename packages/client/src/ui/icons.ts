@@ -18,6 +18,7 @@ export const ICON = {
   shield: line('<path d="M12 3.5l7 2.8v5.2c0 4.6-3 7.6-7 9-4-1.4-7-4.4-7-9V6.3z"/><path d="M12 7.5v9M8.5 11h7"/>'),
   orb: line('<circle cx="12" cy="9" r="5"/><path d="M7.5 20.5h9M9.5 14l-1 6.5M14.5 14l1 6.5M10.5 7.5l1.5-1.5"/>'),
   cannon: line('<path d="M3.5 13.5l11-6 2.5 4.6-11 6z"/><circle cx="8.5" cy="17.5" r="2.5"/><path d="M17.5 8.5l3-1.5"/>'),
+  check: line('<path d="M5 12.5l4.6 4.6L19 7.5"/>'),
   up: line('<path d="M12 19.5v-15M6 10.5l6-6 6 6"/>'),
   sell: line('<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>', GOLD),
   flag: line('<path d="M6 21V3.5M6 4.5h11l-2.5 4 2.5 4H6"/>'),
@@ -57,7 +58,7 @@ export const ICON = {
 
 /** Icône de chaque objet de boutique (même ordre que ITEMS). */
 export const ITEM_ICON = [ICON.coin, ICON.potion, ICON.snow, ICON.bomb];
-/** Icône de chaque branche de l'arbre de compétences (même ordre que TREE). */
+/** Icône de chaque bannière de l'atelier (même ordre que TREE). */
 export const BRANCH_ICON = [ICON.bow, ICON.shield, ICON.orb, ICON.cannon, ICON.pick, ICON.crown, ICON.users];
 
 /** Ancien nom conservé : même jeu d'icônes. */

@@ -1,8 +1,12 @@
-import { RENFORT_COUNT, RENFORT_DUR_S, RENFORT_TIERS, perksOf, SPELLS, spellsUnlocked, usableSpells, CLASSES, CORE_COST, EMPTY_BUILD, coreOpen, ITEMS, ITEM_MAX, RANK_COST, classNodes, nodeOpen, TREE, TREE_RANKS, buildCost, heroPoints, sanitizeBuild, treeCost, type HeroBuild } from '@dfend/shared';
+import {
+  RENFORT_COUNT, RENFORT_DUR_S, RENFORT_TIERS, perksOf, SPELLS, spellsUnlocked, usableSpells, CLASSES, ITEMS, ITEM_MAX, RANK_COST, TREE, TREE_RANKS,
+  activeBuild, branchAlt, branchRank, buildCost, classOf, copyBuild, emptyBuild, fitLoadout, heroPoints, nextCost, nodeOpen, nodeRemovable, nodeStep, passiveSlots,
+  sanitizePages, treeCost, withAlt, withRank, type HeroBuild,
+} from '@dfend/shared';
 import { progress, saveProgress } from './state.svelte';
 
 /**
- * Portefeuille d'étoiles et achats de l'atelier (arbre de compétences, boutique).
+ * Portefeuille d'étoiles et achats de l'atelier (bannières et doctrines, boutique).
  * Étoiles gagnées = meilleur résultat de chaque niveau dans chaque difficulté + étoiles bonus
  * (survie, victoires sur un niveau déjà parfait). L'arbre se rembourse ; la boutique non.
  */
@@ -28,7 +32,17 @@ export function earnedStars(): number {
 }
 
 export function rank(b: number): number {
-  return progress.tree[b] ?? 0;
+  return branchRank(progress.tree[b]);
+}
+/** Au rang k de la branche b, la seconde doctrine est-elle choisie ? */
+export function doctrine(b: number, k: number): boolean {
+  return branchAlt(progress.tree[b], k);
+}
+/** Change de doctrine (gratuit). */
+export function setDoctrine(b: number, k: number, second: boolean) {
+  if (!TREE[b]?.ranks[k]?.alt || doctrine(b, k) === second) return;
+  progress.tree[b] = withAlt(progress.tree[b], k, second);
+  saveProgress();
 }
 
 export function availableStars(): number {
@@ -48,7 +62,7 @@ export function canBuyRank(b: number): boolean {
 export function buyRank(b: number): boolean {
   if (!canBuyRank(b)) return false;
   for (let i = progress.tree.length; i < TREE.length; i++) progress.tree[i] = 0;
-  progress.tree[b] = rank(b) + 1;
+  progress.tree[b] = withRank(progress.tree[b], rank(b) + 1);
   saveProgress();
   return true;
 }
@@ -79,9 +93,9 @@ export function consumeItem(i: number) {
   saveProgress();
 }
 
-/** Ce que le joueur emporte dans une partie. */
+/** Ce que le joueur emporte dans une partie : des copies simples, à envoyer telles quelles au serveur ou au worker. */
 export function loadout(): { tree: number[]; items: number[]; build: HeroBuild; spells: [number, number] } {
-  return { tree: TREE.map((_, b) => rank(b)), items: ITEMS.map((_, i) => stock(i)), build: heroBuild(), spells: chosenSpells() };
+  return { tree: TREE.map((_, b) => progress.tree[b] ?? 0), items: ITEMS.map((_, i) => stock(i)), build: copyBuild(heroBuild()), spells: chosenSpells() };
 }
 
 // ------------------------------------------------------------ sorts généraux
@@ -109,46 +123,84 @@ export function pickSpell(slot: 0 | 1, i: number): boolean {
 
 // ------------------------------------------------------------ arbre du héros
 
+/** Page de la classe active (Aventurier si aucune). */
 export function heroBuild(): HeroBuild {
-  return sanitizeBuild(progress.hero);
+  return activeBuild(progress.hero);
+}
+/** Page d'une classe, active ou non. */
+export function heroPage(cls: number): HeroBuild {
+  return progress.hero.pages[cls] ?? emptyBuild(cls);
 }
 export function heroPointsTotal(): number {
   return heroPoints(progress.stars);
 }
+/** Points libres sur la page d'une classe : chaque page dispose de tous les points gagnés. */
+export function pagePoints(cls: number): number {
+  return cls < 0 ? heroPointsTotal() : heroPointsTotal() - buildCost(heroPage(cls));
+}
+/** Points libres sur la page active. */
 export function heroPointsLeft(): number {
-  return heroPointsTotal() - buildCost(heroBuild());
+  return pagePoints(progress.hero.cls);
 }
-/** Un rang de plus sur le nœud `i` de la branche `cls` (le premier achat fixe la classe). */
-export function canBuyNode(cls: number, i: number): boolean {
-  const b = heroBuild();
-  return nodeOpen(b, cls, i) && heroPointsLeft() >= classNodes(CLASSES[cls])[i].cost;
+function savePage(b: HeroBuild) {
+  const cls = b.cls;
+  progress.hero.pages[cls] = fitLoadout(b);
+  if (!classOf(b) && progress.hero.cls === cls) progress.hero.cls = -1;
+  saveProgress();
 }
-export function buyNode(cls: number, i: number): boolean {
-  if (!canBuyNode(cls, i)) return false;
-  const b = heroBuild();
-  const r = b.cls === cls ? [...b.r] : [...EMPTY_BUILD.r];
-  r[i]++;
-  progress.hero = { cls, r, core: b.core };
+export function canLearn(cls: number, i: number): boolean {
+  const b = heroPage(cls);
+  return nodeOpen(b, i) && pagePoints(cls) >= nextCost(b, i);
+}
+/** Un rang de plus. La première classe apprise devient aussitôt la classe du héros. */
+export function learn(cls: number, i: number): boolean {
+  if (!canLearn(cls, i)) return false;
+  const b = copyBuild(heroPage(cls));
+  b.r[i]++;
+  savePage(b);
+  if (progress.hero.cls < 0) playClass(cls);
+  return true;
+}
+/** Rend un rang (gratuit), tant que rien de plus haut n'en dépend. */
+export function unlearn(cls: number, i: number): boolean {
+  const b = copyBuild(heroPage(cls));
+  if (!nodeRemovable(b, i)) return false;
+  b.r[i]--;
+  savePage(b);
+  return true;
+}
+/** Le héros part avec cette classe (-1 : Aventurier). */
+export function playClass(cls: number): boolean {
+  if (cls >= 0 && !classOf(heroPage(cls))) return false;
+  progress.hero.cls = cls >= 0 && cls < CLASSES.length ? cls : -1;
   saveProgress();
   return true;
 }
-/** Un rang de plus sur le fondamental `k` (une fois la classe choisie). */
-export function canBuyCore(k: number): boolean {
-  return coreOpen(heroBuild(), k) && heroPointsLeft() >= CORE_COST;
+/** Éveil d'une compétence (0 ou 1). */
+export function chooseWake(cls: number, i: number, k: 0 | 1) {
+  const b = copyBuild(heroPage(cls));
+  b.ev[i] = k;
+  savePage(b);
 }
-export function buyCore(k: number): boolean {
-  if (!canBuyCore(k)) return false;
-  const b = heroBuild();
-  const core = [...b.core];
-  core[k]++;
-  progress.hero = { ...b, core };
-  saveProgress();
-  return true;
+/** Équipe la technique ou l'ultime d'une voie. */
+export function equipSkill(cls: number, slot: 1 | 2, route: number) {
+  const b = copyBuild(heroPage(cls));
+  if (slot === 1) b.tech = route;
+  else b.ult = route;
+  savePage(b);
 }
-/** Réinitialisation gratuite : tous les points sont rendus, la classe est libérée. */
-export function resetHero() {
-  progress.hero = sanitizeBuild(EMPTY_BUILD);
-  saveProgress();
+/** Équipe un passif à la place d'un autre (`at` : emplacement ; déjà équipé ailleurs : les deux s'échangent). */
+export function equipPassive(cls: number, i: number, at: number) {
+  const b = copyBuild(heroPage(cls));
+  if (!(b.r[i] > 0) || nodeStep(i) < 1 || nodeStep(i) > 2 || at < 0 || at >= passiveSlots(b)) return;
+  const old = b.pas.indexOf(i);
+  if (old >= 0) b.pas[old] = b.pas[at] ?? i;
+  b.pas[at] = i;
+  savePage(b);
+}
+/** Vide la page d'une classe : tous ses points redeviennent libres. */
+export function resetPage(cls: number) {
+  savePage(emptyBuild(cls));
 }
 
 /** Étoiles bonus (survie, victoire sur un niveau déjà parfait). */

@@ -34,7 +34,11 @@ cd art
 ../.venv-art/bin/python papier.py       # parchemins, étiquettes, planches, cuirs, sceaux (3 s)
 ../.venv-art/bin/python interface.py    # titre et icônes peintes, rendus par Blender
 ../.venv-art/bin/python carte.py        # carte du royaume (3 min)
+../.venv-art/bin/python arbre.py        # arbre du héros : bois et feuillages (3 min)
 ```
+
+Le feuillage de l'arbre est gris : l'interface lui donne la teinte de la classe. Les compétences sont posées sur les branches ;
+leurs positions (`NOEUDS` dans `arbre.py`, `POS` dans `HeroTree.svelte`) doivent rester identiques.
 
 ## Ajouter un modèle
 

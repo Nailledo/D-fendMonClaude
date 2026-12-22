@@ -154,7 +154,7 @@ class App {
       } else toast('Serveur injoignable : partie hors classement.', 'warn', 2500);
     }
     this.leaveGame(false);
-    // arbre de compétences et objets de la boutique emportés dans la partie
+    // bannières, arbre du héros et objets de la boutique emportés dans la partie
     const cfg: GameConfig = { mode, mapId, difficulty, seed, players: [{ id: 0, name: ui.name || 'Samuel', hero, skin: ui.skin, ...loadout() }] };
     ui.game = { mode, mapId, difficulty, you: 0, multi: false, level };
     this.launch(cfg, 0, new LocalHost(cfg));

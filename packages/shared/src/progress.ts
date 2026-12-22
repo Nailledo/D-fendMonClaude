@@ -1,6 +1,6 @@
 import { TREE, TREE_RETIRED, TREE_VERSION, sanitizeMeta, treeCost } from './data/meta';
 import { DEFAULT_SPELLS, sanitizeSpells, spellsUnlocked } from './data/heroes';
-import { EMPTY_BUILD, buildCost, heroPoints, sanitizeBuild, type HeroBuild } from './data/classes';
+import { buildCost, emptyBuild, emptyPages, heroPoints, sanitizePages, type HeroPages } from './data/classes';
 
 /**
  * Progression du joueur (campagne, atelier). Conservée dans le navigateur et, quand le joueur est
@@ -13,7 +13,7 @@ export interface Progress {
   seenPrologue: boolean;
   seen: string[]; // ennemis rencontrés
   finished: boolean;
-  /** arbre de compétences : rangs achetés par branche */
+  /** atelier : rangs et doctrines par branche (voir branchRank, branchAlt) */
   tree: number[];
   /** version de l'ordre des branches de l'arbre (voir TREE_VERSION) */
   treeV: number;
@@ -23,8 +23,8 @@ export interface Progress {
   shopSpent: number;
   /** étoiles gagnées en plus des records (survie, victoires sur un niveau déjà parfait) */
   bonusStars: number;
-  /** arbre du héros (classe, nœuds, entraînement), payé en points de héros */
-  hero: HeroBuild;
+  /** arbre du héros : une page par classe, chacune payée avec tous les points de héros, et la classe choisie */
+  hero: HeroPages;
   /** les deux sorts généraux choisis (index de SPELLS) ; les sorts s'obtiennent en terminant des niveaux */
   spells: [number, number];
   /** clins d'œil cachés trouvés sur les cartes (identifiants de SECRETS) */
@@ -32,7 +32,7 @@ export interface Progress {
 }
 
 export function emptyProgress(): Progress {
-  return { unlocked: 0, stars: [], seenPrologue: false, seen: [], finished: false, tree: [], treeV: TREE_VERSION, items: [], shopSpent: 0, bonusStars: 0, hero: sanitizeBuild(EMPTY_BUILD), spells: [...DEFAULT_SPELLS], secrets: [] };
+  return { unlocked: 0, stars: [], seenPrologue: false, seen: [], finished: false, tree: [], treeV: TREE_VERSION, items: [], shopSpent: 0, bonusStars: 0, hero: emptyPages(), spells: [...DEFAULT_SPELLS], secrets: [] };
 }
 
 const MAX_LEVELS = 64;
@@ -61,7 +61,7 @@ export function sanitizeProgress(raw: unknown): Progress {
     items: meta.items,
     shopSpent: int(p.shopSpent, 1e6),
     bonusStars: int(p.bonusStars, 1e6),
-    hero: sanitizeBuild(p.hero),
+    hero: sanitizePages(p.hero),
     spells: sanitizeSpells(p.spells),
     secrets: [...new Set(secrets)].slice(0, 64),
   };
@@ -118,13 +118,15 @@ export function mergeProgress(local: Progress, remote: Progress, localAt: number
     items: [...spend.items],
     shopSpent: spend.shopSpent,
     bonusStars: Math.max(a.bonusStars, b.bonusStars),
-    hero: sanitizeBuild(spend.hero),
+    hero: sanitizePages(spend.hero),
     spells: [...spend.spells],
     secrets: [...new Set([...a.secrets, ...b.secrets])].slice(0, 64),
   };
   // garde-fou : jamais de solde négatif (l'arbre se rembourse, la boutique non)
   if (progressEarned(out) - out.shopSpent - treeCost(out.tree) < 0) out.tree = TREE.map(() => 0);
-  if (buildCost(out.hero) > heroPoints(out.stars)) out.hero = sanitizeBuild(EMPTY_BUILD);
+  const pts = heroPoints(out.stars);
+  out.hero.pages = out.hero.pages.map((b, i) => (buildCost(b) > pts ? emptyBuild(i) : b));
+  out.hero = sanitizePages(out.hero);
   out.spells = usableSpells(out.spells, out.stars);
   return out;
 }

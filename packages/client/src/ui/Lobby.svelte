@@ -38,7 +38,7 @@
     if (room && !sent) {
       sent = true;
       net.send({ t: 'hero', hero: ui.hero, skin: ui.skin });
-      // arbre de compétences et objets emportés dans la partie
+      // bannières, arbre du héros et objets emportés dans la partie
       net.send({ t: 'meta', ...loadout() });
     }
   });
