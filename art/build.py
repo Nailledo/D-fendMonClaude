@@ -34,6 +34,7 @@ def un(cle, sortie, apercu):
     if k != 1.0: # agrandit le modèle fini, pivots compris
         m['v'] *= k; m['anim'][:, 1:] *= k
         if 'muzzleY' in d.get('meta', {}): d['meta']['muzzleY'] = round(d['meta']['muzzleY'] * k, 3)
+        for c in d.get('meta', {}).get('crew', []): c.update({a: round(c[a] * k, 3) for a in 'xyzs'})
     h = float(m['v'][:, 1].max())
     nom = cle.replace(':', '-') + '.glb'
     glb.ecrire(m, os.path.join(sortie, nom), cle)

@@ -71,7 +71,11 @@ function muzzles(geo: THREE.BufferGeometry): Muzzle[] {
       b.expandByPoint(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
       n++;
     }
-    if (n) out.push({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: b.max.z });
+    if (!n) continue;
+    // canon incliné : la bouche est en haut, pas à mi-hauteur de la pièce ; on ne regarde que son bout avant
+    const m = new THREE.Box3(), lim = b.max.z - (b.max.z - b.min.z) * 0.14;
+    for (let i = 0; i < pos.count; i++) if (Math.round(anim.getX(i)) === part && pos.getZ(i) > lim) m.expandByPoint(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+    out.push({ x: (b.min.x + b.max.x) / 2, y: (m.min.y + m.max.y) / 2, z: b.max.z });
   }
   return out;
 }

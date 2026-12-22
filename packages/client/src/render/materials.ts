@@ -369,6 +369,9 @@ vec3 transformed = vec3(position);
     } else if (part > 14.5 && part < 15.5) {
       // bras de catapulte : bascule autour de son moyeu (angle > 0 : le godet monte et passe vers l'avant)
       transformed = rotX(transformed - pivot, iPose.z) + pivot;
+    } else if (part > 18.5 && part < 19.5) {
+      // porte de caserne : elle s'ouvre vers l'extérieur quand un soldat sort
+      transformed = rotY(transformed - pivot, -iPose.z) + pivot;
     }
     if (iPose.x > 0.0 && part < 11.5) {
       // objets statiques (tours) : recul au tir, écrasement puis rebond (pas les têtes des machines, qui suivent le socle)
@@ -476,6 +479,66 @@ export function animDepthMaterial(): THREE.MeshDepthMaterial {
     shader.vertexShader = ANIM_HEAD + shader.vertexShader.replace('#include <begin_vertex>', ANIM_BEGIN);
   };
   m.customProgramCacheKey = () => 'anim-depth';
+  return m;
+}
+
+/** os par personnage d'équipage (3 texels chacun) */
+export const CREW_BONES = 12;
+/** poses de tous les équipages : une ligne par personnage, trois texels par os (lignes d'une matrice 3 × 4) */
+export const crewBones = { value: null as THREE.DataTexture | null };
+
+/** Squelette lu dans `uBones` ; `iAnim.x` = ligne du personnage, `aAnim.x` = os. */
+const CREW_HEAD = /* glsl */ `
+attribute vec4 aAnim;
+attribute vec4 iAnim;
+attribute vec4 iTint;
+attribute vec3 iTeam;
+attribute vec3 aSkin;
+attribute vec3 iSkin;
+uniform highp sampler2D uBones;
+uniform float uTime;
+void crewBone(out vec4 a, out vec4 b, out vec4 c) {
+  int k = int(aAnim.x + 0.5) * 3, r = int(iAnim.x + 0.5);
+  a = texelFetch(uBones, ivec2(k, r), 0); b = texelFetch(uBones, ivec2(k + 1, r), 0); c = texelFetch(uBones, ivec2(k + 2, r), 0);
+}
+`;
+const CREW_BEGIN = /* glsl */ `
+vec3 transformed;
+{ vec4 ba, bb, bc; crewBone(ba, bb, bc); vec4 bp = vec4(position, 1.0); transformed = vec3(dot(ba, bp), dot(bb, bp), dot(bc, bp)); }
+`;
+const CREW_NORMAL = /* glsl */ `
+#include <beginnormal_vertex>
+{ vec4 ba, bb, bc; crewBone(ba, bb, bc); objectNormal = normalize(vec3(dot(ba.xyz, objectNormal), dot(bb.xyz, objectNormal), dot(bc.xyz, objectNormal)) + vec3(0.0, 1e-5, 0.0)); }
+`;
+const CREW_COLOR = /* glsl */ `
+#include <color_vertex>
+// tissu : 1 = teinte du personnage, 0,5 = couleur du joueur
+vColor.rgb *= aSkin.x > 0.75 ? iSkin : aSkin.x > 0.25 ? pow(iTeam, vec3(1.9)) * 1.15 : vec3(1.0);
+vLook = aSkin.yz;
+vColor.rgb = mix(vColor.rgb, iTint.rgb, abs(iTint.a));
+vDither = 0.0;
+`;
+
+/** Matériau des équipages : mêmes matières que les autres modèles, animés par de vrais os. */
+export function crewMaterial(): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uTime: uniforms.uTime, uAmb: uniforms.uAmb, uLamps: uniforms.uLamps, uBones: crewBones });
+    shader.vertexShader = 'varying float vDither;\nvarying vec2 vLook;\n' + CREW_HEAD + AMB_VERT + shader.vertexShader.replace('#include <project_vertex>', AMB_PROJECT).replace('#include <beginnormal_vertex>', CREW_NORMAL).replace('#include <begin_vertex>', CREW_BEGIN).replace('#include <color_vertex>', CREW_COLOR);
+    shader.fragmentShader = '#define LUEUR uAmb.y\nuniform vec4 uAmb;\nvarying vec2 vAmb;\nvarying float vDither;\nvarying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT.replace('{\n', AMB_FRAGMENT + '{\n')).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + NEAR_FADE);
+  };
+  m.customProgramCacheKey = () => 'crew-toon';
+  return m;
+}
+
+/** Ombre des équipages : la même pose. */
+export function crewDepthMaterial(): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uTime: uniforms.uTime, uBones: crewBones });
+    shader.vertexShader = CREW_HEAD + shader.vertexShader.replace('#include <begin_vertex>', CREW_BEGIN);
+  };
+  m.customProgramCacheKey = () => 'crew-depth';
   return m;
 }
 

@@ -10,6 +10,19 @@ import { tuning } from '../settings';
  * avec l'attribut `aAnim` (partie animée, pivot) attendu par le vertex shader.
  * Un modèle absent du manifeste retombe sur l'art construit en code.
  */
+/** Place d'un habitant sur sa tour (repère du modèle) : métier, orientation (degrés), taille, couleur du tissu. */
+export interface CrewSpot {
+  k: string;
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  ry?: number;
+  c?: string;
+  /** suit la tête orientable de la machine */
+  t?: 1;
+}
+
 export interface ModelMeta {
   file: string;
   /** hauteur normalisée (unités monde) */
@@ -20,6 +33,8 @@ export interface ModelMeta {
   tris?: number;
   /** texture à transparence découpée (feuillages, herbes) */
   cutout?: boolean;
+  /** habitants de la tour, posés et animés par `render/Crew.ts` */
+  crew?: CrewSpot[];
   /** modèle sculpté par `art/build.py` (Blender) : bras, pivots et épaules déjà justes, aucune retouche au chargement */
   blender?: boolean;
 }
@@ -37,6 +52,8 @@ export const K = {
   enemy: (id: string) => `enemy:${ENEMY_ALIAS[id] ?? id}`,
   hero: (id: string) => `hero:${id}`,
   soldier: (kind: number) => `soldier:${kind}`,
+  /** habitant d'une tour (art/models/equipage.py) */
+  crew: (modele: string) => `crew:${modele}`,
   tower: (fam: number, level: number) => `tower:${fam}-${level}`,
   decor: (biome: Biome, name: string, variant: number) => `decor:${biome}:${name}:${variant}`,
   gate: (biome: Biome) => `gate:${biome}`,
@@ -313,7 +330,7 @@ export function lighter(geo: THREE.BufferGeometry): THREE.BufferGeometry {
 /** Prépare les niveaux de détail des modèles chargés (par lots, pour ne pas figer l'écran de chargement). */
 export async function buildLods(keys: Iterable<string>, onProgress?: (done: number, total: number) => void) {
   if (!(await simplifier())) return;
-  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero):/.test(k) ? LOD_RATIOS_UNIT : k.startsWith('castle:') ? LOD_RATIOS_CASTLE : /^decor:\w+:(chene|sapin|saule|arbre)/.test(k) ? LOD_RATIOS_TREE : LOD_RATIOS }))
+  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero|crew):/.test(k) ? LOD_RATIOS_UNIT : k.startsWith('castle:') ? LOD_RATIOS_CASTLE : /^decor:\w+:(chene|sapin|saule|arbre)/.test(k) ? LOD_RATIOS_TREE : LOD_RATIOS }))
     .filter((m): m is { geo: THREE.BufferGeometry; ratios: number[] } => !!m.geo && !m.geo.userData.lods);
   let t0 = performance.now();
   for (let i = 0; i < list.length; i++) {
@@ -349,13 +366,17 @@ export function castleKey(biome: Biome, low: boolean, pres = false): string {
   return tuning().lodBias <= (pres ? 0.6 : 1) && manifest?.[far] ? far : K.castle(biome, low);
 }
 
+/** Tous les habitants des tours. */
+export const crewKeys = () => Object.keys(manifest ?? {}).filter((k) => k.startsWith('crew:'));
+
 /** Toutes les clés utiles à une partie sur un biome donné. */
 export function gameModelKeys(biome: Biome, enemyIds: string[], heroIds: string[]): string[] {
   const keys: string[] = [];
   for (const id of enemyIds) keys.push(K.enemy(id));
   for (const id of heroIds) keys.push(K.hero(id));
   for (let k = 0; k < 8; k++) keys.push(K.soldier(k));
-  for (let f = 0; f < 4; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
+  for (let f = 0; f < 6; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
+  keys.push(...crewKeys());
   for (const k of ['1', '2', '3', '3b', '4', '5', '6', '7']) keys.push(K.weapon(k));
   keys.push(K.slot(false), K.slot(true), K.slot(false, biome), K.slot(true, biome), K.portcullis, K.flag, ...[false, true].map((low) => castleKey(biome, low)));
   if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith('prop:')) keys.push(k);
@@ -369,7 +390,8 @@ export function portraitModelKeys(): string[] {
   const keys: string[] = [];
   for (const id of [...HERO_IDS, 'ethan', 'roi', 'narrateur']) keys.push(K.hero(id));
   for (const e of ENEMIES) keys.push(K.enemy(e.id));
-  for (let f = 0; f < 4; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
+  for (let f = 0; f < 6; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
+  keys.push(...crewKeys());
   for (let k = 0; k < 8; k++) keys.push(K.soldier(k));
   return keys;
 }

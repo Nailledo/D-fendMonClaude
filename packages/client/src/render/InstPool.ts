@@ -96,6 +96,9 @@ export function forgetPools(root: THREE.Object3D) {
   for (const pool of withLods) if (inside(pool)) withLods.delete(pool);
 }
 
+/** Matériaux propres à un lot (équipages des tours), à la place de ceux que partagent les autres. */
+export interface PoolMats { color: THREE.Material; depth: THREE.Material }
+
 /**
  * Lot d'instances d'un même modèle. Une seule draw call par modèle,
  * attributs par instance (animation, teinte, couleur d'équipe), aucune allocation par frame.
@@ -131,7 +134,7 @@ export class InstPool {
   /** niveau de détail choisi par le décor dans la vue du héros */
   held = false;
 
-  constructor(private src: THREE.BufferGeometry, cap: number, private parent: THREE.Object3D, private shadow = true, private map: THREE.Texture | null = null) {
+  constructor(private src: THREE.BufferGeometry, cap: number, private parent: THREE.Object3D, private shadow = true, private map: THREE.Texture | null = null, private mats: PoolMats | null = null) {
     this.lods = (src.userData.lods as THREE.BufferAttribute[] | undefined) ?? null;
     this.alloc(cap);
     if (this.lods && this.lods.length > 1) {
@@ -181,12 +184,12 @@ export class InstPool {
     this.geo.setAttribute('iPose', this.aPose);
     this.aSkin = new THREE.InstancedBufferAttribute(this.skin, 3).setUsage(THREE.DynamicDrawUsage);
     this.geo.setAttribute('iSkin', this.aSkin);
-    this.mesh = new THREE.InstancedMesh(this.geo, sharedAnimMaterial(this.map), cap);
+    this.mesh = new THREE.InstancedMesh(this.geo, this.mats?.color ?? sharedAnimMaterial(this.map), cap);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.shadow;
     this.mesh.receiveShadow = false;
-    this.mesh.customDepthMaterial = sharedDepthMat();
+    this.mesh.customDepthMaterial = this.mats?.depth ?? sharedDepthMat();
     if (this.shadow && this.lods && this.lods.length > 1) {
       // l'ombre portée n'a besoin que de la silhouette : on la dessine avec un index très allégé
       const lods = this.lods, geo = this.geo;
@@ -332,7 +335,7 @@ export class InstPool {
     for (let i = 0; i < n; i++) if (ppus[i] >= cut && k < full) { k++; ppus[i] = Infinity; }
     this.use(0);
     if (k === n) { this.rest?.hide(); return; }
-    const r = (this.rest ??= new InstPool(this.src, this.cap, this.parent, this.shadow, this.map));
+    const r = (this.rest ??= new InstPool(this.src, this.cap, this.parent, this.shadow, this.map, this.mats));
     withLods.delete(r);
     if (r.cap < this.cap) r.alloc(this.cap);
     r.begin();

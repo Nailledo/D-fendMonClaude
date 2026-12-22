@@ -1368,6 +1368,13 @@ export class GameClient {
     this.birds.update(this.time, 1 - Math.max(r.wx.night, r.wx.rain));
     this.props.update(dt, this.time, snap, this.hoverProp);
     this.ambientTowers(dt);
+    // éclats au bout de la pioche, paille du mannequin, terre sous la houe
+    const cp = this.ents.crew.coups;
+    for (const c of cp) {
+      if (c.k === 'mineur') { this.fx.burst(c.x, c.y, c.z, 4, 0xffe082, 2.2, 0.05, 0.3, true, -4); this.fx.burst(c.x, c.y, c.z, 2, 0x9e948a, 1.4, 0.08, 0.4); }
+      else this.fx.burst(c.x, c.y + (c.k === 'recrue' ? 0.35 : 0), c.z, 2, c.k === 'recrue' ? 0xf2d67e : 0x8a6238, 1.2, 0.05, 0.4);
+    }
+    cp.length = 0;
     // un secret pas encore trouvé scintille de temps en temps : de quoi intriguer l'œil attentif
     if ((this.sparkleT -= dt) <= 0) {
       this.sparkleT = 4 + Math.random() * 5;
@@ -2375,6 +2382,7 @@ export class GameClient {
           fx.ring(t.x, t.z, 2, 0xfff176, 0.6);
           fx.pillars.add(t.x, 0, t.z, 1, 1.6, 2, t.y + 3, 0.8, 0xfff176, 1.2);
           fx.spiral(t.x, t.z, 1.4, 18, 0xfff59d, 1);
+          this.ents.crew.fete(ev[1], this.time);
         }
         audio.play('upgrade');
         if (ev[2] === this.you && this.levelOf(ev[1]) >= 2) dire('tour');
@@ -2525,6 +2533,7 @@ export class GameClient {
         if (t) {
           for (let k = 0; k < 10; k++) fx.sparks.spawn(t.x, t.y, t.z, (Math.random() - 0.5) * 2.5, 3 + Math.random() * 2, (Math.random() - 0.5) * 2.5, 0.8, 0.1, 0xffd54f);
           if (t.owner === this.you) this.damageNumber(t.x, t.y + 1, t.z, gold, 'gold');
+          this.ents.crew.fete(tid, this.time);
         }
         if (lives) {
           const c = this.world.castle;
@@ -2659,6 +2668,7 @@ export class GameClient {
       }
       case Ev.GameEnd:
         audio.play(ev[1] ? 'victory' : 'defeat');
+        if (ev[1]) this.ents.crew.feteTous(this.time);
         break;
       case Ev.Skill: {
         const t = this.ents.towerMuzzle.get(ev[1]);
@@ -2734,6 +2744,7 @@ export class GameClient {
       if (m.geometry) m.geometry.dispose();
     });
     disposeTree(this.world.group);
+    this.ents.crew.dispose();
     ui.sel = null;
     ui.dialog = null;
     ui.fpv = false;

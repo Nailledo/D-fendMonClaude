@@ -3,6 +3,7 @@ import { ENEMIES, HERO_IDS } from '@dfend/shared';
 import { enemyGeometry } from '../art/enemies';
 import { heroGeometry, soldierGeometry } from '../art/units';
 import { towerModel } from '../art/towers';
+import { crewStill } from './Crew';
 import { K, model } from '../art/models';
 import { portraitMaterial } from './materials';
 import { skinMul } from './InstPool';
@@ -73,12 +74,14 @@ export function renderPortraits(skin = 0, heroesOnly = false): Record<string, st
     return m ? { geo: m.geo, map: m.map } : { geo: fb(), map: null };
   };
   /** faceAt : hauteur relative du visage (le chapeau du narrateur le décale vers le bas) */
-  const shot = (key: string, src: { geo: THREE.BufferGeometry; map: THREE.Texture | null }, face: boolean, faceAt = 0.78) => {
+  const shot = (key: string, src: { geo: THREE.BufferGeometry; map: THREE.Texture | null }, face: boolean, faceAt = 0.78, habitants: THREE.BufferGeometry[] = []) => {
     const geo = src.geo;
     const mesh = new THREE.Mesh(geo, matFor(src.map));
     scene.add(mesh);
+    for (const g of habitants) mesh.add(new THREE.Mesh(g, mat));
     geo.computeBoundingBox();
-    const bb = geo.boundingBox!;
+    const bb = geo.boundingBox!.clone();
+    for (const g of habitants) { g.computeBoundingBox(); bb.max.y = Math.max(bb.max.y, g.boundingBox!.max.y); }
     const h = bb.max.y - bb.min.y;
     const w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
     const cy = face ? bb.min.y + h * faceAt : (bb.max.y + bb.min.y) / 2;
@@ -110,7 +113,7 @@ export function renderPortraits(skin = 0, heroesOnly = false): Record<string, st
   shot('grolbak', pick(K.enemy('grolbak'), () => enemyGeometry('grolbak')), true);
   shot('vasiere', pick(K.enemy('vasiere'), () => enemyGeometry('vasiere')), true);
   shot('corbeau', pick(K.enemy('corbeau'), () => enemyGeometry('corbeau')), false);
-  for (let f = 0; f < 6; f++) for (let l = 0; l < 5; l++) shot(`t_${f}_${l}`, pick(K.tower(f, l), () => towerModel(f, l).base), false);
+  for (let f = 0; f < 6; f++) for (let l = 0; l < 5; l++) shot(`t_${f}_${l}`, pick(K.tower(f, l), () => towerModel(f, l).base), false, 0.78, crewStill(K.tower(f, l)));
   for (let k = 0; k < 8; k++) shot('s_' + k, pick(K.soldier(k), () => soldierGeometry(k)), false);
   for (const m of texMats.values()) m.dispose();
   // tampon réduit au minimum ; le contexte est rendu au navigateur quand le canevas est libéré

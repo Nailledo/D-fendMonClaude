@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   ET_FLEEING, ET_REVEALED, ET_REGROWING, EF_BURROWED, EF_DOT, EF_ENRAGED, EF_FIGHTING, EF_SHIELDED, EF_SLOWED, EF_STUNNED, ENEMIES, HERO_IDS, HERO_UNIT,
-  PLAYER_COLORS, UF_BUFF, UF_DEAD, UF_FIGHTING, UF_SHIELD, type RuntimeMap, type Snapshot,
+  FAMILIES, PLAYER_COLORS, TOWERS, UF_BUFF, UF_DEAD, UF_FIGHTING, UF_SHIELD, type RuntimeMap, type Snapshot,
 } from '@dfend/shared';
 import { enemyGeometry, lootSackGeometry, stunStarsGeometry } from '../art/enemies';
 import { ARM_RELEASE, ARM_THROW, armAngle, machineOf, rockLoaded, seatAt, type CatapultArm, type Machine, type Muzzle } from '../art/machines';
@@ -13,6 +13,7 @@ import type { Frame } from '../game/Interp';
 import { settings } from '../settings';
 import { drape } from './drape';
 import { GroundSpeed, stride } from './stride';
+import { Crew } from './Crew';
 import { GB } from '../art/builder';
 import { InstPool, skinMul } from './InstPool';
 import { hpBarMaterial } from './materials';
@@ -167,6 +168,7 @@ export class Entities {
 
   constructor(scene: THREE.Scene, private map: RuntimeMap) {
     scene.add(this.group);
+    this.crew = new Crew(this.group);
     // halo au sol sous le héros du joueur : tache lumineuse douce + anneau fin qui respire
     const c = document.createElement('canvas');
     c.width = c.height = 64;
@@ -282,6 +284,18 @@ export class Entities {
   }
 
   private towerViews = new Map<number, TowerView>();
+  /** porte des casernes : dernière sortie d'un soldat */
+  private tDoor = new Map<number, number>();
+  private ouvrePorte(x: number, z: number, time: number) {
+    let best = 9, id = -1;
+    for (const [k, t] of this.towerMuzzle) { const d = (t.x - x) ** 2 + (t.z - z) ** 2; if (t.fam === 1 && d < best) { best = d; id = k; } }
+    if (id < 0) return;
+    // déjà ouverte : elle le reste, sans se refermer sur le suivant
+    const t = this.tDoor.get(id);
+    this.tDoor.set(id, t !== undefined && time - t < 1 ? Math.max(t, time - 0.3) : time);
+  }
+  /** habitants des tours : archers, mages, artilleurs, mineurs… */
+  readonly crew: Crew;
   /**
    * Modèle d'une tour : GLB importé (statique, ou découpé en socle + tête orientable quand c'est une machine)
    * ou art en code (socle + tourelle orientable).
@@ -306,9 +320,9 @@ export class Entities {
   }
 
   /**
-   * Tir d'une tour (événement) : départ du lancer ou du recul, canon suivant pour un double canon.
-   * Écrit dans `out` le point de départ du projectile (bouche du canon, godet au lâcher) ;
-   * renvoie le délai (s) avant que le projectile ne parte (le temps que le bras de la catapulte bascule).
+   * Tir d'une tour (événement) : geste du tireur, départ du lancer ou du recul, canon suivant pour un double canon.
+   * Écrit dans `out` le point de départ du projectile (arc, bâton, bouche du canon, godet au lâcher) ;
+   * renvoie le délai (s) avant que le projectile ne parte (le temps du geste, ou que le bras de la catapulte bascule).
    */
   towerShot(id: number, tx: number, tz: number, time: number, out: { x: number; y: number; z: number }): number {
     const t = this.towerMuzzle.get(id);
@@ -316,7 +330,10 @@ export class Entities {
     const mach = t ? this.towerView(t.fam, t.level).machine : null;
     if (mach?.arm) this.armFrom.set(id, prev === undefined ? 0 : armAngle(time - prev, this.armFrom.get(id) ?? 0));
     this.towerFire.set(id, time);
-    if (!t || !mach) return 0;
+    if (!t) return 0;
+    // artillerie : la machine tire, tout l'équipage réagit ; ailleurs, chacun son tour
+    const geste = this.crew.shot(id, tx, tz, time, t.fam === 3, mach ? null : out);
+    if (!mach) return Math.max(0, geste);
     const yaw = Math.atan2(tx - t.x, tz - t.z);
     if (mach.arm) {
       toWorld(seatAt(mach.arm, ARM_RELEASE, this.tmpM), t.x, t.z, yaw, 1, out);
@@ -577,7 +594,7 @@ export class Entities {
         }
         continue;
       }
-      if (this.uDead[id] || !this.uKnown[id]) { this.uDead[id] = 0; this.uKnown[id] = 1; this.uBorn[id] = time; }
+      if (this.uDead[id] || !this.uKnown[id]) { this.uDead[id] = 0; this.uKnown[id] = 1; this.uBorn[id] = time; if (kind < 5) this.ouvrePorte(f.uX[i], f.uZ[i], time); }
       if (this.hideHeroes && kind === HERO_UNIT) { this.uBorn[id] = time; continue; }
       let yawT = this.uYaw[id];
       const tg = f.uTarget[i];
@@ -702,6 +719,7 @@ export class Entities {
     // ------------------------------------------------ tours
     for (const p of this.towerBase.values()) p.begin();
     for (const p of this.towerTop.values()) p.begin();
+    this.crew.begin();
     this.rocks.begin();
     this.towerMuzzle.clear();
     for (let i = 0; i < snap.tCount; i++) {
@@ -718,6 +736,15 @@ export class Entities {
       const pop = age < 0.35 ? 0.6 + 0.4 * Math.sin((age / 0.35) * Math.PI * 0.5) + Math.sin((age / 0.35) * Math.PI) * 0.12 : 1;
       const team = PLAYER_COLORS[snap.tOwner[i]] ?? 0xffffff;
       const stunned = snap.tStun[i] > 0;
+      const aim = snap.tAim[i], ai = aim !== 0xffff ? f.enemyIdx(aim) : -1;
+      if (ai >= 0) this.crew.alerte(id, f.eX[ai], f.eZ[ai], time);
+      // un ennemi approche : l'équipage le voit venir (recherche étalée sur douze images)
+      else if ((this.frameNo + id) % 12 === 0) {
+        const r = (TOWERS[FAMILIES[fam]][level].range || 4) + 1.6;
+        let best = r * r, k = -1;
+        for (let j = 0; j < f.eN; j++) { const d = (f.eX[j] - slot.x) ** 2 + (f.eZ[j] - slot.z) ** 2; if (d < best) { best = d; k = j; } }
+        if (k >= 0) this.crew.alerte(id, f.eX[k], f.eZ[k], time);
+      }
       if (!this.inView(slot.x, 2, slot.z, 6)) {
         this.towerMuzzle.set(id, { x: slot.x, y: model.muzzleY, z: slot.z, fam, level, owner: snap.tOwner[i], slot: snap.tSlot[i] });
         continue;
@@ -730,11 +757,15 @@ export class Entities {
       const rft = ft !== undefined ? time - ft - (model.machine?.arm ? ARM_THROW : 0) : -1;
       // l'artillerie ne s'écrase pas au tir : sa catapulte ou ses canons bougent déjà
       const recoil = fam !== 3 && rft >= 0 && rft < 0.3 ? Math.max(0.001, rft / 0.3) : 0;
-      if (recoil) base.setPose(b, recoil, 0, 0, 0);
+      let porte = 0;
+      const dt0 = fam === 1 ? this.tDoor.get(id) : undefined;
+      if (dt0 !== undefined) {
+        const u = time - dt0;
+        porte = u < 0.28 ? 1.9 * Math.sin((u / 0.28) * Math.PI * 0.5) : u < 1 ? 1.9 : u < 1.5 ? 1.9 * (1 - ((u - 1) / 0.5) ** 2) : u < 1.62 ? 0.12 * Math.sin(((u - 1.5) / 0.12) * Math.PI) : 0;
+      }
+      if (recoil || porte) base.setPose(b, recoil, 0, porte, 0);
       if (stunned) base.setTint(b, 0.55, 0.7, 0.55, 0.45);
       if (model.turret) {
-        const aim = snap.tAim[i];
-        const ai = aim !== 0xffff ? f.enemyIdx(aim) : -1;
         if (ai >= 0) this.tYaw[id] = lerpAngle(this.tYaw[id], Math.atan2(f.eX[ai] - slot.x, f.eZ[ai] - slot.z), Math.min(1, dt * 8));
         const top = this.towerPool(this.towerTop, key, model.turret, model.map);
         const mach = model.machine;
@@ -756,15 +787,18 @@ export class Entities {
         } else if (recoil) top.setPose(t, recoil, 0, 0, 0);
         if (stunned) top.setTint(t, 0.55, 0.7, 0.55, 0.45);
       }
+      this.crew.draw(id, K.tower(fam, level), slot.x, slot.z, yaw, model.turret ? this.tYaw[id] : yaw, pop, team, stunned, dt, time);
       this.towerMuzzle.set(id, { x: slot.x, y: model.muzzleY, z: slot.z, fam, level, owner: snap.tOwner[i], slot: snap.tSlot[i] });
     }
     for (const p of this.towerBase.values()) p.end();
     for (const p of this.towerTop.values()) p.end();
+    this.crew.end();
     this.rocks.end();
     if (this.tBorn.size > 200) {
       const alive = new Set<number>();
       for (let i = 0; i < snap.tCount; i++) alive.add(snap.tId[i]);
       for (const id of this.tBorn.keys()) if (!alive.has(id)) this.tBorn.delete(id);
+      this.crew.garde((id) => alive.has(id));
     }
     void hoverSlot;
 

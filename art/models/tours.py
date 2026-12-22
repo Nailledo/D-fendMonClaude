@@ -1,18 +1,33 @@
-"""Tours : chaque niveau garde la silhouette du précédent et ajoute un étage, un habitant, de l'or."""
+"""Tours : chaque niveau garde la silhouette du précédent et ajoute un étage, un habitant, de l'or.
+Les habitants sont des modèles à part (equipage.py), posés par `hab` et animés par le jeu."""
 from ..lib.batir import *
 
 LIM = dict(lim=((-1.6, -0.1, -1.6), (1.6, 4.8, 1.6)))
 
 
-def _porte(z, h=0.44, w=0.19, y=0.0, x=0.0, ry=0.0):
-    """porte en bois cintrée dans son arc de pierre"""
+PORTE = 19
+
+
+def hab(k, x, y, z, s=1.0, ry=0, c=None, t=0):
+    """place d'un habitant : métier (METIERS dans art/crew.ts), taille, orientation, couleur du tissu ; t=1 : tourne avec la machine"""
+    d = dict(k=k, x=x, y=y, z=z, s=s)
+    if ry: d['ry'] = ry
+    if c: d['c'] = c
+    if t: d['t'] = 1
+    return d
+
+
+def _porte(z, h=0.44, w=0.19, y=0.0, x=0.0, ry=0.0, bat=False):
+    """porte en bois cintrée dans son arc de pierre ; bat : le vantail s'ouvre (partie 19, charnière à gauche)"""
     f = lambda v: v.at(0, y, z).rot(0, ry, 0).at(x, 0, 0)
     arc = lambda r: S(lambda Q: np.where(Q[:, 1] < h - w, np.abs(Q[:, 0]) - r, np.hypot(Q[:, 0], Q[:, 1] - (h - w)) - r))
     ep = lambda t: S(lambda Q: np.abs(Q[:, 2]) - t)
     cadre = arc(w + 0.055).inter(ep(0.055), 0.03).cut(arc(w - 0.01), 0.012).inter(half((0, -1, 0), 0.0), 0.01)
     vant = arc(w).inter(ep(0.022), 0.012).inter(half((0, -1, 0), 0.0), 0.01)
-    return [Part(f(cadre.col(PIERRE_CLAIRE)), 0.2, w=0.7, h=0.012), Part(f(planches(vant, 0, 0.085)), 0.25, w=0.7, h=0.010),
-            Part(f(ball(0.022, c=OR).at(0.10, h * 0.46, 0.030).u(box(w * 0.92, 0.018, 0.012, 0.008, ACIER_FONCE).at(0, h * 0.30, 0.022)).u(box(w * 0.92, 0.018, 0.012, 0.008, ACIER_FONCE).at(0, h * 0.62, 0.022))), 0.8, w=0.5, h=0.008)]
+    k = dict(part=PORTE, pivot=(x - w, y, z)) if bat else {}
+    fond = [Part(f(arc(w).inter(ep(0.010), 0.004).inter(half((0, -1, 0), 0.0), 0.01).at(0, 0, -0.012).col(0x1B1420)), 0.0, w=0.3, h=0.012, ao=0)] if bat else []
+    return fond + [Part(f(cadre.col(PIERRE_CLAIRE)), 0.2, w=0.7, h=0.012), Part(f(planches(vant, 0, 0.085).at(0, 0, 0.014 if bat else 0)), 0.25, w=0.7, h=0.010, **k),
+            Part(f(ball(0.022, c=OR).at(0.10, h * 0.46, 0.030).u(box(w * 0.92, 0.018, 0.012, 0.008, ACIER_FONCE).at(0, h * 0.30, 0.022)).u(box(w * 0.92, 0.018, 0.012, 0.008, ACIER_FONCE).at(0, h * 0.62, 0.022)).at(0, 0, 0.014 if bat else 0)), 0.8, w=0.5, h=0.008, **k)]
 
 
 def _fenetre(r, y, ry, k=1.0):
@@ -73,8 +88,7 @@ def archers1():
     P += _mat(-0.52, 1.18, -0.52, 1.28)
     P += [Part(lathe([(0.0, 0), (0.105, 0), (0.125, 0.12), (0.105, 0.24), (0.0, 0.24)], 0.015, BOIS_CLAIR).at(0.48, 1.22, -0.42), 0.2, w=0.4), Part(torus(0.116, 0.012, ACIER_FONCE).at(0.48, 1.40, -0.42), 0.8, w=0.3, h=0.008)]
     P += [Part(union(*[caps((0.45 + i * 0.03, 1.42, -0.42 + (i % 2) * 0.05), (0.42 + i * 0.05, 1.68, -0.45 + (i % 2) * 0.09), 0.016, 0.020) for i in range(4)]).paint(lambda Q, c: mix(lin(BOIS)[None], lin(ROUGE)[None], smooth(1.56, 1.60, Q[:, 1]))), 0.15, w=0.4, h=0.009)]
-    P += poser(archer(), 0, 1.20, 0.05, k=1.18, part=TETE)
-    return dict(parts=P, tris=12500, build=LIM, meta=dict(muzzleY=1.75))
+    return dict(parts=P, tris=9000, build=LIM, meta=dict(muzzleY=1.75, crew=[hab('archer', 0, 1.20, 0.05, 1.22)]))
 
 
 def archers2():
@@ -88,8 +102,7 @@ def archers2():
         x, z = 0.80 * np.sin(np.radians(a)), 0.80 * np.cos(np.radians(a))
         P += [Part(caps((x * 0.86, 1.12, z * 0.86), (x, 1.24, z), 0.030, 0.040, BOIS_FONCE), 0.3, w=0.3), flamme(x, 1.27, z, 0.052)]
     P += _mat(0, 1.70, -0.30, 1.45, 0.50)
-    P += poser(archer(), -0.30, 1.70, 0.18, ry=-6, k=1.08, part=TETE) + poser(archer(0x2C7FA8, 0x62C1E0), 0.32, 1.70, 0.18, ry=6, k=1.08, part=TETE)
-    return dict(parts=P, tris=15000, build=LIM, meta=dict(muzzleY=2.2))
+    return dict(parts=P, tris=10500, build=LIM, meta=dict(muzzleY=2.2, crew=[hab('archer', -0.32, 1.70, 0.16, 1.12, -8), hab('archer', 0.34, 1.70, 0.16, 1.12, 8, 'bleu')]))
 
 
 def archers3():
@@ -106,11 +119,11 @@ def archers3():
     P += [Part(tour_ronde([(0.0, 2.10), (0.30, 2.10), (0.28, 2.75), (0.0, 2.78)], 6, 0.20, 0.022).at(0, 0, -0.42), 0.18, w=1.0, h=0.015)]
     P += [Part(toit(0.46, 2.72, 0.84, 9, 4).at(0, 0, -0.42), 0.35, w=2.2, h=0.011), Part(ball(0.050, c=OR).at(0, 3.58, -0.42), 0.95, w=0.4)]
     P += [Part(caps((0, 2.38, -0.13), (0, 2.50, -0.13), 0.070).grad(0xFFA02E, FENETRE, 2.3, 2.56), 0.5, emis=0.85, w=0.3, ao=0)]
-    P += poser(archer(), -0.42, 2.14, 0.18, ry=-8, k=1.05, part=TETE) + poser(archer(0xB93A34, 0xEE7A5C), 0, 2.14, 0.40, k=1.05, part=TETE) + poser(archer(0x2C7FA8, 0x62C1E0), 0.42, 2.14, 0.18, ry=8, k=1.05, part=TETE)
-    return dict(parts=P, tris=20000, build=LIM, meta=dict(muzzleY=2.65))
+    return dict(parts=P, tris=12500, build=LIM, meta=dict(muzzleY=2.65, crew=[hab('archer', -0.46, 2.14, 0.14, 1.08, -14), hab('archer', 0, 2.14, 0.42, 1.08, 0, 'rouge'), hab('archer', 0.46, 2.14, 0.14, 1.08, 14, 'bleu')]))
 
 
-def caserne1():
+def _maison():
+    """le corps de la caserne, commun aux trois premiers niveaux"""
     P = [Part(mur(0.80, 0.20, 0.62, 0.34, 0.20, 0.026), 0.18, w=1.4, h=0.016)]
     P += [Part(box(0.74, 0.30, 0.56, 0.05, CREME).at(0, 0.66, 0).paint(lambda Q, c: c * (0.92 + 0.06 * noise(Q, 9, 2))[:, None]), 0.1, w=1.0, h=0.016)]
     col = union(*[caps((x, 0.36, 0.565), (x, 0.96, 0.565), 0.052) for x in (-0.72, -0.30, 0.30, 0.72)], caps((-0.76, 0.93, 0.57), (0.76, 0.93, 0.57), 0.055), caps((0.35, 0.44, 0.575), (0.67, 0.86, 0.575), 0.038), caps((-0.67, 0.86, 0.575), (-0.35, 0.44, 0.575), 0.038))
@@ -119,19 +132,21 @@ def caserne1():
     P += [Part(planches(pig, 2, 0.16), 0.2, w=0.8, h=0.016)]
     P += [Part(toit_long(0.94, 0.84, 0.86, 0.94, 7, 4), 0.35, w=3.4, h=0.013)]
     P += [Part(tube([(-0.95, 1.80, 0), (-0.5, 1.755, 0), (0, 1.735, 0), (0.5, 1.755, 0), (0.95, 1.80, 0)], [0.055, 0.050, 0.050, 0.050, 0.055], BOIS_FONCE).u(ball(0.075, c=OR).at(0.97, 1.81, 0).mir()), 0.4, w=1.0, h=0.013)]
-    P += _porte(0.615, 0.72, 0.235)
+    P += _porte(0.615, 0.72, 0.235, bat=True)
     # écu et épées croisées au-dessus de la porte
     from .armes import bouclier, _lame
     for q in bouclier(BLEU, True, 0.62): P += [Part(q.vol.rot(0, -90, 0).rot(-20, 0, 0).at(0, 1.10, 0.83), q.gloss, w=0.7, h=0.009)]
     for s in (-1, 1):
         lame, _ = _lame(0.44, 0.040, 0.0, 0.11, 0.014)
         P += [Part(lame.rot(0, 90, 0).at(0, -0.06, 0).rot(0, 0, 48 * s).rot(-20, 0, 0).at(0, 1.10, 0.80), 0.95, w=0.5, h=0.009)]
-    P += _mat(-0.78, 1.60, 0, 0.62, 0.44)
-    P += _socle(0.98)
-    # mannequin d'entraînement, râtelier et tonneau
-    P += [Part(ball(0.085, 0.080, 0.085).at(0, 0.62, 0).u(ball(0.105, 0.145, 0.095).at(0, 0.42, 0), 0.02).u(caps((-0.21, 0.47, 0), (0.21, 0.47, 0), 0.042), 0.02).col(0xE8C267).at(0.86, 0, 0.80), 0.1, w=0.7, h=0.012), Part(caps((0.86, 0, 0.80), (0.86, 0.32, 0.80), 0.030, c=BOIS_FONCE).u(torus(0.09, 0.016, ROUGE).at(0.86, 0.53, 0.80)), 0.2, w=0.4, h=0.010)]
+    return P
+
+
+def caserne1():
+    P = _maison() + _mat(-0.78, 1.60, 0, 0.62, 0.44) + _socle(0.98)
+    # tonneau
     P += [Part(planches(lathe([(0.0, 0), (0.125, 0), (0.155, 0.17), (0.125, 0.34), (0.0, 0.34)], 0.015, soft=4), 0, 0.075).at(-0.88, 0, 0.72), 0.2, w=0.5, h=0.012), Part(torus(0.143, 0.014, ACIER_FONCE).at(-0.88, 0.09, 0.72).u(torus(0.143, 0.014, ACIER_FONCE).at(-0.88, 0.25, 0.72)), 0.8, w=0.4, h=0.009)]
-    return dict(parts=P, tris=17000, build=LIM, meta=dict(muzzleY=1.7))
+    return dict(parts=P, tris=12500, build=LIM, meta=dict(muzzleY=1.7, crew=[hab('recrue', 0.52, 0, 1.08, 1.0, 78)]))
 
 
 def mages1():
@@ -145,36 +160,35 @@ def mages1():
     g = S(g.f).rot(0, 45, 0).ring(4, np.pi / 4) if False else S(g.f).ring(4, np.pi / 4)
     P += [Part(g.grad(T[1], T[2], 1.5, 2.35), 0.25, w=1.3, h=0.013)]
     P += [Part(ball(0.040, c=0x7CF0FF).at(0, 1.84, 0.945).ring(4, np.pi / 4), 1.0, emis=0.9, w=0.6, h=0.009, ao=0)]
-    P += poser(mage(), 0, 1.62, 0.0, k=1.05, part=TETE)
-    # perles de magie en orbite
-    orb = union(*[ball(r, c=c).at(R * np.sin(a), y, R * np.cos(a)) for a, r, R, y, c in ((0.0, 0.085, 0.62, 2.42, 0xB26BFF), (2.1, 0.065, 0.60, 2.55, 0x7CF0FF), (4.2, 0.075, 0.62, 2.35, 0xFF8AF0))])
-    P += [Part(orb, 1.0, emis=0.8, part=TOURNE, pivot=(0, 0, 0), w=0.9, h=0.011, ao=0)]
     P += _banniere(0.80, 1.50, 0.16, 0.50)
-    return dict(parts=P, tris=14000, build=LIM, meta=dict(muzzleY=2.3))
+    return dict(parts=P, tris=10000, build=LIM, meta=dict(muzzleY=2.3, crew=[hab('mage', 0, 1.62, 0, 1.15)]))
+
+
+def _bombarde(y, k=1.0, c0=0x3A4160, c1=0x7F8BB0, bagues=2):
+    """plaque tournante, affût et bombarde (partie qui vise), posés à la hauteur y"""
+    f = lambda v: v.scale(k).at(0, y, 0)
+    P = [Part(planches(cyl(0.80, 0.05, 0.02), 0, 0.19).at(0, y + 0.02, 0), 0.2, part=TETE, w=0.9, h=0.015), Part(torus(0.80, 0.022, ACIER_FONCE).at(0, y + 0.055, 0), 0.7, part=TETE, w=0.6, h=0.012)]
+    aff = box(0.075, 0.17, 0.36, 0.05, BOIS).at(0.255, 0.24, -0.02).mir().u(box(0.26, 0.055, 0.30, 0.03, BOIS_FONCE).at(0, 0.12, -0.03), 0.02)
+    P += [Part(f(aff.paint(lambda Q, c: mix(c, lin(BOIS_CLAIR)[None], 0.7 * smooth(0.26, 0.42, Q[:, 1])))), 0.25, part=TETE, w=1.1, h=0.014)]
+    roue = torus(0.185, 0.040, BOIS_FONCE).rot(0, 0, 90).u(caps((0, -0.17, 0), (0, 0.17, 0), 0.026, c=BOIS).u(caps((0, 0, -0.17), (0, 0, 0.17), 0.026, c=BOIS)), 0.01).u(ball(0.060, c=OR), 0.01).at(0.385, 0.225, 0.04).mir()
+    P += [Part(f(roue), 0.4, part=TETE, w=1.3, h=0.012)]
+    T = lambda v: f(v.rot(62, 0, 0).at(0, 0.41, -0.05))
+    fut = lathe([(0.0, -0.36), (0.14, -0.33), (0.245, -0.20), (0.262, 0.0), (0.225, 0.25), (0.215, 0.42), (0.265, 0.50), (0.270, 0.57), (0.215, 0.60), (0.0, 0.60)], 0.02, soft=4).cut(cyl(0.150, 0.30, 0.02).at(0, 0.52, 0), 0.02, 0x15101C)
+    P += [Part(T(fut.paint(lambda Q, c: np.where((c.sum(1) > 2.9)[:, None], mix(lin(c0)[None], lin(c1)[None], smooth(-0.3, 0.5, Q[:, 1])), c))), 0.95, part=CANON_D, w=1.8, h=0.013)]
+    b = union(torus(0.262, 0.030).at(0, -0.06, 0), torus(0.232, 0.028).at(0, 0.27, 0), ball(0.060).at(0, -0.40, 0), *([torus(0.285, 0.034).at(0, 0.535, 0), torus(0.250, 0.026).at(0, 0.12, 0)] if bagues > 2 else [])).col(OR)
+    P += [Part(T(b), 0.95, part=CANON_D, w=1.0, h=0.011), Part(T(cyl(0.147, 0.02, 0.005, c=0x10121E).at(0, 0.36, 0)), 0.0, part=CANON_D, w=0.4, h=0.011, ao=0)]
+    # œil peint : la bombarde a une tête
+    P += [Part(T(ball(0.022, 0.06, 0.055, BLANC).at(0.236, 0.13, -0.055).mir()), 0.7, part=CANON_D, w=0.4, h=0.009), Part(T(ball(0.016, 0.028, 0.030, NOIR).at(0.254, 0.150, -0.050).mir()), 0.8, part=CANON_D, w=0.3, h=0.007, ao=0)]
+    # mèche, boulets empilés, tonneau de poudre : ils tournent avec la pièce
+    P += [Part(union(*[ball(0.085).at(x, y + z0, z) for x, z0, z in ((-0.60, 0.12, -0.06), (-0.60, 0.12, 0.12), (-0.60, 0.26, 0.03))]).col(0x343A52), 0.9, part=TETE, w=0.8, h=0.013)]
+    P += [Part(planches(lathe([(0.0, 0.0), (0.095, 0.0), (0.120, 0.13), (0.095, 0.26), (0.0, 0.26)], 0.015, soft=4), 0, 0.06, ROUGE_FONCE, ROUGE).at(0.58, y + 0.045, -0.22), 0.25, part=TETE, w=0.5, h=0.012), Part(torus(0.111, 0.012, OR).at(0.58, y + 0.11, -0.22).u(torus(0.111, 0.012, OR).at(0.58, y + 0.24, -0.22)), 0.9, part=TETE, w=0.4, h=0.009)]
+    return P
 
 
 def bombarde1():
     P = [Part(tour_ronde([(0.0, 0.0), (0.98, 0.0), (0.92, 0.25), (0.86, 0.62), (0.90, 0.72), (0.0, 0.74)], 11, 0.24, 0.034), 0.18, w=2.2, h=0.017)]
-    P += [Part(planches(cyl(0.86, 0.05, 0.02), 0, 0.19).at(0, 0.76, 0), 0.2, w=0.9, h=0.015), Part(torus(0.90, 0.040, BOIS_FONCE).at(0, 0.76, 0), 0.25, w=0.9, h=0.012)]
-    sac = ball(0.235, 0.110, 0.125).at(0, 0.89, 0.80).ring(7, 0.0).inter(S(lambda Q: 0.62 - Q[:, 2] * 0 - np.hypot(Q[:, 0], Q[:, 2])))
-    deux = ball(0.225, 0.105, 0.120).at(0, 1.06, 0.79).ring(7, np.pi / 7)
-    arr = half((0, 0, 1), 0.30)
-    P += [Part(sac.inter(arr, 0.03).u(deux.inter(half((0, 0, 1), 0.02), 0.03), 0.012).grad(0xB08F5E, 0xE9D09B, 0.80, 1.12), 0.1, w=1.5, h=0.015)]
-    P += _porte(0.955, 0.44, 0.19) + _socle(1.0) + _banniere(1.0, 0.70, 0.001, 0.001)[:0]
-    # affût (tourne) et bombarde (recule)
-    aff = box(0.075, 0.17, 0.36, 0.05, BOIS).at(0.255, 1.00, -0.02).mir().u(box(0.26, 0.055, 0.30, 0.03, BOIS_FONCE).at(0, 0.88, -0.03), 0.02)
-    P += [Part(aff.paint(lambda Q, c: mix(c, lin(BOIS_CLAIR)[None], 0.7 * smooth(1.02, 1.18, Q[:, 1]))), 0.25, part=TETE, w=1.1, h=0.014)]
-    roue = torus(0.185, 0.040, BOIS_FONCE).rot(0, 0, 90).u(caps((0, -0.17, 0), (0, 0.17, 0), 0.026, c=BOIS).u(caps((0, 0, -0.17), (0, 0, 0.17), 0.026, c=BOIS)), 0.01).u(ball(0.060, c=OR), 0.01).at(0.385, 0.985, 0.04).mir()
-    P += [Part(roue, 0.4, part=TETE, w=1.3, h=0.012)]
-    T = lambda v: v.rot(62, 0, 0).at(0, 1.17, -0.05)
-    fut = lathe([(0.0, -0.36), (0.14, -0.33), (0.245, -0.20), (0.262, 0.0), (0.225, 0.25), (0.215, 0.42), (0.265, 0.50), (0.270, 0.57), (0.215, 0.60), (0.0, 0.60)], 0.02, soft=4).cut(cyl(0.150, 0.30, 0.02).at(0, 0.52, 0), 0.02, 0x15101C)
-    P += [Part(T(fut.paint(lambda Q, c: np.where((c.sum(1) > 2.9)[:, None], mix(lin(0x3A4160)[None], lin(0x7F8BB0)[None], smooth(-0.3, 0.5, Q[:, 1])), c))), 0.95, part=CANON_D, w=1.8, h=0.013)]
-    P += [Part(T(torus(0.262, 0.030, OR).at(0, -0.06, 0).u(torus(0.232, 0.028, OR).at(0, 0.27, 0)).u(ball(0.060, c=OR).at(0, -0.40, 0))), 0.95, part=CANON_D, w=1.0, h=0.011)]
-    P += [Part(T(cyl(0.147, 0.02, 0.005, c=0x10121E).at(0, 0.36, 0)), 0.0, part=CANON_D, w=0.4, h=0.011, ao=0)]
-    # œil peint : la bombarde a une tête
-    P += [Part(T(ball(0.022, 0.06, 0.055, BLANC).at(0.236, 0.13, -0.055).mir()), 0.7, part=CANON_D, w=0.4, h=0.009), Part(T(ball(0.016, 0.028, 0.030, NOIR).at(0.254, 0.150, -0.050).mir()), 0.8, part=CANON_D, w=0.3, h=0.007, ao=0)]
-    # boulets empilés, tonneau de poudre
-    P += [Part(union(*[ball(0.095).at(x, y, z) for x, y, z in ((-0.50, 0.90, -0.42), (-0.34, 0.90, -0.55), (-0.31, 0.90, -0.36), (-0.385, 1.04, -0.44))]).col(0x343A52), 0.9, w=0.9, h=0.013)]
-    P += [Part(planches(lathe([(0.0, 0.81), (0.115, 0.81), (0.145, 0.97), (0.115, 1.13), (0.0, 1.13)], 0.015, soft=4), 0, 0.07, ROUGE_FONCE, ROUGE).at(0.46, 0, -0.42), 0.25, w=0.5, h=0.012), Part(torus(0.134, 0.014, OR).at(0.46, 0.89, -0.42).u(torus(0.134, 0.014, OR).at(0.46, 1.05, -0.42)), 0.9, w=0.4, h=0.009)]
-    P += _mat(-0.60, 0.80, -0.58, 1.05, 0.40)
-    return dict(parts=P, tris=12000, build=LIM, meta=dict(muzzleY=1.6))
+    P += [Part(torus(0.90, 0.046, BOIS_FONCE).at(0, 0.76, 0), 0.25, w=0.9, h=0.012)]
+    sac = ball(0.235, 0.110, 0.125).at(0, 0.86, 0.90).ring(7, 0.0).inter(half((0, 0, 1), 0.62), 0.03)
+    P += [Part(sac.grad(0xB08F5E, 0xE9D09B, 0.78, 0.98), 0.1, w=1.2, h=0.015)]
+    P += _porte(0.955, 0.44, 0.19) + _socle(1.0) + _bombarde(0.75) + _mat(-0.70, 0.76, -0.62, 1.05, 0.40)
+    return dict(parts=P, tris=10500, build=LIM, meta=dict(muzzleY=1.6, crew=[hab('artilleur', 0.12, 0.80, -0.55, 1.02, -8, None, 1)]))

@@ -1,5 +1,5 @@
 """Catalogue : clé du manifeste → fonction qui décrit le modèle."""
-from . import accessoires, armes, biomes, decor, ennemis, heros, lieux, mains, soldats, tours
+from . import accessoires, armes, biomes, chantiers, decor, donjons, ennemis, equipage, heros, lieux, mains, soldats, tours
 
 CATALOGUE = {
     'hero:samuel': heros.samuel,
@@ -11,6 +11,12 @@ CATALOGUE = {
     'weapon:4': armes.arme4, 'weapon:5': armes.arme5, 'weapon:6': armes.arme6, 'weapon:7': armes.arme7,
     'tower:0-0': tours.archers1, 'tower:0-1': tours.archers2, 'tower:0-2': tours.archers3,
     'tower:1-0': tours.caserne1, 'tower:2-0': tours.mages1, 'tower:3-0': tours.bombarde1,
+    'tower:0-3': donjons.archers4, 'tower:0-4': donjons.archers5,
+    'tower:1-1': donjons.caserne2, 'tower:1-2': donjons.caserne3, 'tower:1-3': donjons.gardes, 'tower:1-4': donjons.rodeurs,
+    'tower:2-1': donjons.mages2, 'tower:2-2': donjons.mages3, 'tower:2-3': donjons.arcanistes, 'tower:2-4': donjons.givres,
+    'tower:3-1': donjons.bombarde2, 'tower:3-2': donjons.bombarde3, 'tower:3-3': donjons.mortier, 'tower:3-4': donjons.tesla,
+    **{f'tower:4-{i}': f for i, f in enumerate((chantiers.mine1, chantiers.mine2, chantiers.mine3, chantiers.mine4, chantiers.ferme))},
+    **{f'tower:5-{i}': f for i, f in enumerate((chantiers.camp1, chantiers.camp2, chantiers.camp3, chantiers.guet, chantiers.commandement))},
     'decor:vallee:chene:0': decor.chene1, 'decor:vallee:chene:1': decor.chene2, 'decor:vallee:sapin:0': decor.sapin,
     'decor:vallee:buisson:0': decor.buisson, 'decor:vallee:rocher:0': decor.rocher1,
     'decor:vallee:fleurs:0': decor.fleurs, 'decor:vallee:herbe:0': decor.herbe,
@@ -35,6 +41,8 @@ CATALOGUE = {
     'castle:portcullis': lieux.herse, 'castle:flag': lieux.drapeau,
     'prop:poudre': accessoires.poudre, 'prop:camp': accessoires.camp, 'prop:mouton': accessoires.mouton,
     'prop:epee': accessoires.epee_rocher, 'prop:puits': accessoires.puits, 'prop:torche': accessoires.torche,
+    # habitants des tours, à squelette (render/Crew.ts)
+    **{f'crew:{n}': f for n, f in equipage.EQUIPAGE.items()},
     # première personne : poing sur un manche, main libre et avant-bras, une tenue par arme (voir WEAPON_KINDS dans le jeu)
     **{f'hands:{k}:poing': (lambda k=k: mains.fermee(k)) for k in range(1, 8)},
     **{f'hands:{k}:libre': (lambda k=k: mains.ouverte(k)) for k in range(1, 8)},

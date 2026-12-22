@@ -177,7 +177,7 @@ def build(parts, tris, lim=((-1.2, -0.1, -1.2), (1.2, 2.2, 1.2)), h=0.012, ombre
         out['v'].append(V); out['n'].append(N); out['c'].append(np.clip(col, 0, 1))
         out['anim'].append(np.tile(np.array([p.part, *p.pivot], F), (len(V), 1)))
         out['mat'].append(np.tile(np.array([p.gloss, p.emis], F), (len(V), 1)))
-        out['skin'].append(np.full(len(V), 1.0 if p.skin else 0.0, F))
+        out['skin'].append(np.full(len(V), float(p.skin), F))
         tri.append(T + base); base += len(V)
     r = {k: np.concatenate(v) for k, v in out.items()}
     r['t'] = np.concatenate(tri)

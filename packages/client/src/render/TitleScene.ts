@@ -3,6 +3,7 @@ import { ENEMIES, buildRuntimeMap, classLook, type SampledPath } from '@dfend/sh
 import { enemyGeometry } from '../art/enemies';
 import { K, geoFor, model } from '../art/models';
 import { towerModel } from '../art/towers';
+import { Crew } from './Crew';
 import { heroGeometry } from '../art/units';
 import { WEAPON_STYLE, heroWeapon } from '../art/weapons';
 import { settings } from '../settings';
@@ -63,7 +64,8 @@ export class TitleScene {
   private camBase = 0;
   private heroAtk = 0;
   private heroTarget: Foe | null = null;
-  private towers: { pool: InstPool; x: number; z: number; y: number; kind: number; cd: number; fired: number; range: number }[] = [];
+  private crew: Crew;
+  private towers: { id: number; cle: string; pool: InstPool; x: number; z: number; y: number; kind: number; cd: number; fired: number; range: number }[] = [];
   private heightAt: (x: number, z: number) => number;
   private crows: InstPool;
   private focus = new THREE.Vector3(2, 1, -2);
@@ -84,6 +86,7 @@ export class TitleScene {
     this.tunnelD = e0 ? (e0.i / Math.max(1, map.paths[0].count - 1)) * map.paths[0].length - 2.4 : -1;
     this.path = map.paths[0];
     this.fx = new Fx(this.group);
+    this.crew = new Crew(this.group);
     this.fx.setGround(w.ground);
     const pool = (key: string, fb: () => THREE.BufferGeometry, cap: number) => {
       const g = geoFor(key, fb);
@@ -108,7 +111,7 @@ export class TitleScene {
       const tm = m ? null : towerModel(fam, lvl);
       const p = new InstPool(m ? m.geo : tm!.base, 1, this.group, settings.shadows, m ? m.map : null);
       const y = m ? (m.meta.muzzleY ?? m.meta.height * 0.8) : tm!.muzzleY;
-      this.towers.push({ pool: p, x: s.x, z: s.z, y, kind: fam === 0 ? 0 : fam === 2 ? 1 : 4, cd: fam === 0 ? 0.9 : fam === 2 ? 1.4 : 2.4, fired: -9, range: fam === 3 ? 9 : 8 });
+      this.towers.push({ id: i + 1, cle: K.tower(fam, lvl), pool: p, x: s.x, z: s.z, y, kind: fam === 0 ? 0 : fam === 2 ? 1 : 4, cd: fam === 0 ? 0.9 : fam === 2 ? 1.4 : 2.4, fired: -9, range: fam === 3 ? 9 : 8 });
     });
     // le héros monte la garde devant la première tour : entre elle et le chemin, au bord de la terre battue
     const t0 = this.towers[0];
@@ -266,6 +269,7 @@ export class TitleScene {
     }
 
     // ------------------------------------------------ tours
+    this.crew.begin();
     for (const tw of this.towers) {
       tw.pool.begin();
       const j = tw.pool.push(tw.x, 0, tw.z, 0, 1, 0, 0, 0, 0);
@@ -273,6 +277,8 @@ export class TitleScene {
       const rec = t - tw.fired < 0.3 ? Math.max(0.001, (t - tw.fired) / 0.3) : 0;
       if (rec) tw.pool.setPose(j, rec, 0, 0, 0);
       tw.pool.end();
+      this.crew.draw(tw.id, tw.cle, tw.x, tw.z, 0, 0, 1, 0x3b82f6, false, dt, t);
+      for (const f of this.foes) if (f.dead < 0 && (f.x - tw.x) ** 2 + (f.z - tw.z) ** 2 < (tw.range + 1.6) ** 2) { this.crew.alerte(tw.id, f.x, f.z, t); break; }
       if (t - tw.fired < tw.cd) continue;
       // cible : l'ennemi vivant le plus avancé à portée
       let best: Foe | null = null;
@@ -280,8 +286,9 @@ export class TitleScene {
       if (!best) continue;
       tw.fired = t;
       const dur = tw.kind === 4 ? 20 : 9;
-      const target = best;
-      fx.addShot({ kind: tw.kind, sx: tw.x, sy: tw.y, sz: tw.z, tx: target.x, ty: 0.7, tz: target.z, targetId: 0xffff, t0: tick, dur, arc: tw.kind === 4 ? 4 : tw.kind === 0 ? 1.2 : 0.3, x: tw.x, y: tw.y, z: tw.z });
+      const target = best, o = { x: tw.x, y: tw.y, z: tw.z };
+      const wait = Math.max(0, this.crew.shot(tw.id, target.x, target.z, t, false, o)) * TICK;
+      fx.addShot({ kind: tw.kind, sx: o.x, sy: o.y, sz: o.z, tx: target.x, ty: 0.7, tz: target.z, targetId: 0xffff, t0: tick + wait, dur: dur - wait, arc: tw.kind === 4 ? 4 : tw.kind === 0 ? 1.2 : 0.3, x: o.x, y: o.y, z: o.z });
       setTimeout(() => {
         if (tw.kind === 4) {
           fx.burst(target.x, 0.3, target.z, 12, 0x6d4c41, 4, 0.2, 0.6);
@@ -295,6 +302,7 @@ export class TitleScene {
       }, (dur / TICK) * 1000);
     }
 
+    this.crew.end();
     // ------------------------------------------------ dessin des ennemis
     for (const p of this.pools.values()) p.begin();
     for (const f of this.foes) {
