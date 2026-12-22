@@ -1,8 +1,6 @@
 import { K, model } from '../art/models';
-import { portraitMaterial } from './materials';
+import { LAMPS, portraitMaterial, uniforms } from './materials';
 import * as THREE from 'three';
-import { TORCH_R } from '@dfend/shared';
-import { drape } from './drape';
 
 const DROPS = 1400;
 /** demi-côté de la boîte de pluie autour du centre de la vue, hauteur de chute */
@@ -10,14 +8,12 @@ const BOX = 30;
 const TOP = 16;
 
 /**
- * Météo affichée : torches de la carte (allumées la nuit, avec le halo de la zone où les archers gardent
- * leur portée) et rideau de pluie qui suit la caméra. L'éclairage de la scène est réglé par le Renderer.
+ * Météo affichée : torches de la carte (allumées la nuit ; leur lumière au sol, zone où les archers gardent leur portée,
+ * est peinte par le terrain) et rideau de pluie qui suit la caméra. L'éclairage de la scène est réglé par le Renderer.
  */
 export class WeatherView {
   readonly group = new THREE.Group();
   private flames: THREE.InstancedMesh;
-  private pools: THREE.Mesh[] = [];
-  private poolMat: THREE.MeshBasicMaterial;
   private flameMat: THREE.MeshBasicMaterial;
   private rain: THREE.LineSegments;
   private rainMat: THREE.LineBasicMaterial;
@@ -41,25 +37,18 @@ export class WeatherView {
     const flame = new THREE.LatheGeometry([[0, 0], [0.09, 0.02], [0.15, 0.11], [0.13, 0.22], [0.07, 0.36], [0.02, 0.48], [0, 0.52]].map(([x, y]) => new THREE.Vector2(x, y)), 14);
     this.flameMat = new THREE.MeshBasicMaterial({ color: 0xffb340, transparent: true, opacity: 0.9, depthWrite: false });
     this.flames = new THREE.InstancedMesh(flame, this.flameMat, Math.max(1, torches.length));
-    this.poolMat = new THREE.MeshBasicMaterial({ color: 0xffc56b, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-    const disc = new THREE.CircleGeometry(TORCH_R, 40);
-    disc.rotateX(-Math.PI / 2);
     torches.forEach((t, i) => {
       const y = heightAt(t.x, t.z);
       this.m.makeTranslation(t.x, y, t.z);
       wood.setMatrixAt(i, this.m);
       iron.setMatrixAt(i, this.m);
-      const pool = new THREE.Mesh(disc.clone(), this.poolMat);
-      pool.position.set(t.x, 0, t.z);
-      pool.renderOrder = 2;
-      drape(pool, heightAt, 0.07);
-      this.pools.push(pool);
-      this.group.add(pool);
     });
     wood.count = iron.count = this.flames.count = torches.length;
     for (const o of [wood, iron]) { o.castShadow = true; o.instanceMatrix.needsUpdate = true; }
     this.group.add(wood, iron, this.flames);
     this.heights = torches.map((t) => heightAt(t.x, t.z));
+    // les modèles proches reçoivent aussi la lueur des torches (voir materials.ts)
+    uniforms.uLamps.value.forEach((l, i) => { const t = i < LAMPS ? torches[i] : undefined; if (t) l.set(t.x, t.z, this.heights[i] + 1.7, 5.2 * 5.2); else l.set(0, 0, 0, 0); });
     // pluie : segments obliques, réinjectés en haut de la boîte
     for (let i = 0; i < DROPS; i++) {
       this.drops[i * 3] = (Math.random() * 2 - 1) * BOX;
@@ -88,9 +77,10 @@ export class WeatherView {
       this.flames.setMatrixAt(i, this.m);
     });
     this.flames.instanceMatrix.needsUpdate = true;
-    this.flameMat.color.setHex(night > 0.5 ? 0xffc04d : 0xff9a2e);
-    this.poolMat.opacity = night * (0.2 + 0.03 * Math.sin(time * 9));
-    for (const p of this.pools) p.visible = night > 0.02;
+    // au-delà de 1 : la flamme rayonne dans l'image finale
+    this.flameMat.color.setHex(night > 0.5 ? 0xffc04d : 0xff9a2e).multiplyScalar(1.6 + 1.6 * night);
+    const flicker = 1 + 0.07 * Math.sin(time * 9) + 0.05 * Math.sin(time * 17.3);
+    uniforms.uAmb.value.z = night * 0.95 * flicker;
     // pluie
     this.rain.visible = rain > 0.01;
     this.rainMat.opacity = rain * 0.55;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Fenetre from './Fenetre.svelte';
   import { HEROES, HERO_IDS, type HeroId } from '@dfend/shared';
   import { heroName, setHero, setName, setSkin, ui } from '../state.svelte';
   import { save } from '../storage';
@@ -18,10 +19,9 @@
   }
 </script>
 
-<div class="overlay-bg">
-  <div class="panel box">
-    <h2>Choisissez votre personnage</h2>
-    <p class="sub">Ces personnages n’ont pas de nom : le vôtre portera votre pseudo. Ce n’est qu’une apparence : tous débutent en Aventurier, avec les mêmes statistiques et les mêmes compétences. En finissant des niveaux, vous gagnerez des points pour le développer dans l’arbre du héros et le spécialiser dans une classe et l’une de ses trois routes. Vous pourrez changer de personnage à tout moment.</p>
+<Fenetre titre="Votre personnage" largeur="820px" onclose={done}>
+  <div class="box">
+    <p class="sub">C’est seulement une apparence, que vous pourrez changer à tout moment. Tous débutent en Aventurier ; la classe se choisit ensuite dans l’arbre du héros.</p>
     <label class="pseudo">Votre pseudo <input type="text" maxlength="16" placeholder="Votre pseudo" bind:value={name} /></label>
     <div class="list">
       {#each HERO_IDS as h}
@@ -33,23 +33,23 @@
     </div>
     <SkinTones value={tone} onpick={(k) => { tone = k; setSkin(k); }} />
     <p class="desc"><b>{heroName(name)}</b>, {HEROES[pick].title.toLowerCase()}. {HEROES[pick].desc}</p>
-    <button class="btn gold big" onclick={done}>Jouer ce personnage</button>
   </div>
-</div>
+  {#snippet pied()}<button class="btn gold big jouer" onclick={done}>Jouer ce personnage</button>{/snippet}
+</Fenetre>
 
 <style>
-  .box { width: min(820px, 100%); display: flex; flex-direction: column; gap: 14px; align-items: center; text-align: center; }
-  h2 { margin: 0; font-size: 2.1em; }
+  .box { display: flex; flex-direction: column; gap: 14px; align-items: center; text-align: center; }
+  .jouer { margin: 0 auto; min-width: min(340px, 100%); }
   .sub, .desc { margin: 0; max-width: 62ch; font-weight: 700; color: var(--muted); line-height: 1.4; }
   .desc { color: var(--text); min-height: 2.8em; }
   .list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; width: 100%; }
-  .hero { cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); color: var(--text); font: inherit; transition: transform 0.08s; }
+  .hero { cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 9px 6px; border: 0; background: none; border-radius: var(--r-sm); color: var(--text); transition: transform 0.12s; }
   .hero:hover { transform: translateY(-2px); }
-  .hero.on { background: var(--gold-fill); transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
-  .hero img { width: 100%; max-width: 112px; aspect-ratio: 1; border-radius: 50%; border: 2.5px solid var(--ink); background: linear-gradient(180deg, #a9d3f2 0 55%, #7cc242 55%); }
+  .hero.on { background: rgba(255, 197, 58, 0.35); box-shadow: inset 0 0 0 2px var(--gold-lo); }
+  .hero.on img { box-shadow: 0 0 0 3px #ffd976, 0 0 0 5px #8a4f1a, 0 0 18px rgba(255, 190, 50, 0.8); }
+  .hero img { width: 100%; max-width: 112px; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 2.5px #e3ac48, 0 4px 8px rgba(48, 26, 8, 0.35); background: var(--page); }
   .hero b { font-family: var(--font-display); font-weight: 400; font-size: 1.05em; line-height: 1.1; }
   .pseudo { display: flex; align-items: center; gap: 10px; font-weight: 900; }
   .pseudo input { width: 200px; }
-  .hero span { font-size: 0.82em; font-weight: 800; color: var(--muted); line-height: 1.2; }
   @media (max-width: 720px) { .list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>

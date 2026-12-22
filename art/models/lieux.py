@@ -52,11 +52,12 @@ ST = (0xB7B2BC, 0x8A8496, 0xDAD6DC)
 STF = (0x9A94A6, 0x6E687E, 0xBDB8C6)
 
 
-def _tour(x, z, r, h, th, fen=True, tons=ST):
-    d = max(7, int(r * 7.5))
-    v = [Part(tour_ronde([(0.0, 0.0), (r * 1.22, 0.0), (r * 1.10, 0.5), (r, 1.3), (r, h - 0.55), (r * 1.20, h - 0.05), (0.0, h)], d, 0.62, 0.06, tons).at(x, 0, z), 0.15, w=2.0, h=0.055)]
+def _tour(x, z, r, h, th, fen=True, tons=ST, loin=False):
+    """`loin` : moins de pierres et de tuiles, plus grosses, pour rester rondes avec peu de triangles"""
+    d = max(7, int(r * (6 if loin else 7.5)))
+    v = [Part(tour_ronde([(0.0, 0.0), (r * 1.22, 0.0), (r * 1.10, 0.5), (r, 1.3), (r, h - 0.55), (r * 1.20, h - 0.05), (0.0, h)], d, 0.92 if loin else 0.62, 0.075 if loin else 0.06, tons).at(x, 0, z), 0.15, w=2.0, h=0.055)]
     v += [Part(creneaux(r * 1.14, h - 0.06, max(7, int(r * 7)), 0.42, 0.46, 0.26, tons).at(x, 0, z), 0.15, w=1.1, h=0.042)]
-    v += [Part(toit(r * 1.12, h + 0.12, th, max(8, int(r * 7.5)), 4, 0x274C9E, 0x5E9BF2, 0.070).at(x, 0, z), 0.35, w=4.2, h=0.040), Part(ball(0.13, c=OR).at(x, h + 0.12 + th, z), 0.95, w=0.5, h=0.03)]
+    v += [Part((toit_jupes(r * 1.12, h + 0.12, th, 3, 0x274C9E, 0x5E9BF2) if loin else toit(r * 1.12, h + 0.12, th, max(8, int(r * 7.5)), 4, 0x274C9E, 0x5E9BF2, 0.070)).at(x, 0, z), 0.35, w=4.2, h=0.040), Part(ball(0.13, c=OR).at(x, h + 0.12 + th, z), 0.95, w=0.5, h=0.03)]
     if fen: v += [Part(caps((x, h * 0.55 - 0.16, z + r), (x, h * 0.55 + 0.16, z + r), 0.21).inter(S(lambda Q: np.abs(np.hypot(Q[:, 0] - x, Q[:, 2] - z) - r) - 0.09), 0.03).col(tons[2]), 0.15, w=0.5, h=0.03), Part(caps((x, h * 0.55 - 0.16, z + r), (x, h * 0.55 + 0.16, z + r), 0.125).inter(S(lambda Q: np.abs(np.hypot(Q[:, 0] - x, Q[:, 2] - z) - r) - 0.12), 0.02).grad(0xFFA02E, FENETRE, h * 0.5, h * 0.6), 0.4, emis=0.85, w=0.4, h=0.03, ao=0)]
     return v
 
@@ -64,12 +65,13 @@ def _tour(x, z, r, h, th, fen=True, tons=ST):
 def _cote(vol, x, z, ry=0): return vol.rot(0, ry, 0).at(x, 0, z)
 
 
-def chateau(bas=False):
-    """château : châtelet, courtines, tours, cour et donjon (`bas` : version sans donjon, devant la caméra)"""
+def chateau(bas=False, loin=False):
+    """château : châtelet, courtines, tours, cour et donjon (`bas` : version sans donjon, devant la caméra ; `loin` : allégé pour la vue de jeu)"""
     k = 0.75 if bas else 1.0
     P = []
+    tour = lambda *a: _tour(*a, loin=loin)
     gtH = 5.6 * k
-    for s in (-1, 1): P += _tour(s * 2.45, -0.7, 1.15, gtH, 2.3 * k, False)
+    for s in (-1, 1): P += tour(s * 2.45, -0.7, 1.15, gtH, 2.3 * k, False)
     # bloc de la porte, percé d'un arc
     H = 5.8
     arc = lambda r: S(lambda Q: np.where(Q[:, 1] < 2.25, np.abs(Q[:, 0]) - r, np.hypot(Q[:, 0], (Q[:, 1] - 2.25) * 1.28) - r))
@@ -100,9 +102,9 @@ def chateau(bas=False):
         x0, x1 = 3.35, cx - 1.1
         P += [Part(mur((x1 - x0) / 2, wH / 2, 0.60, 1.05, 0.62, 0.06, ST).at(s * (x0 + x1) / 2, 0, -0.85), 0.15, w=1.6, h=0.055)]
         P += [Part(box((x1 - x0) / 2, 0.11, 0.70, 0.05, ST[2]).at(s * (x0 + x1) / 2, wH, -0.85), 0.15, w=0.5, h=0.05), Part(merlons((x1 - x0) / 2, wH + 0.06, 6, 0.42, 0.46, 0.28, ST).at(s * (x0 + x1) / 2, 0, -0.36), 0.15, w=0.9, h=0.045)]
-        P += _tour(s * cx, -1.0, 1.3, 5.0 * k, 2.4 * k)
+        P += tour(s * cx, -1.0, 1.3, 5.0 * k, 2.4 * k)
         P += [Part(mur(0.60, wH / 2, 3.8, 1.05, 0.62, 0.06, ST).at(s * cx, 0, -5.9), 0.15, w=1.5, h=0.065), Part(merlons(3.6, wH - 0.02, 8, 0.46, 0.46, 0.28, ST).rot(0, 90, 0).at(s * (cx + 0.42), 0, -5.9), 0.15, w=0.8, h=0.05)]
-        P += _tour(s * cx, -10.4, 1.15, 4.4 * k, 2.0 * k, False)
+        P += tour(s * cx, -10.4, 1.15, 4.4 * k, 2.0 * k, False)
     P += [Part(mur(cx - 0.8, wH / 2, 0.60, 1.05, 0.62, 0.06, ST).at(0, 0, -10.4), 0.15, w=1.2, h=0.07), Part(merlons(cx - 1.2, wH - 0.02, 14, 0.46, 0.46, 0.28, ST).at(0, 0, -9.95), 0.15, w=0.8, h=0.05)]
     P += [Part(box(8.4, 0.06, 5.2, 0.04, 0xE2C690).at(0, 0.02, -5.6), 0.05, w=0.3, h=0.09, ao=0)]
     # maisons de la cour
@@ -124,8 +126,8 @@ def chateau(bas=False):
         f = union(*[caps((kx + x, y, kz + 2.36), (kx + x, y + 0.42, kz + 2.36), 0.21) for x, y in ((-1.4, 5.1), (1.4, 5.1), (-1.4, 3.1), (1.4, 3.1))])
         P += [Part(f.off(0.09).inter(S(lambda Q: np.abs(Q[:, 2] - kz - 2.36) - 0.08), 0.03).col(ST[2]), 0.15, w=0.6, h=0.035), Part(f.inter(S(lambda Q: np.abs(Q[:, 2] - kz - 2.36) - 0.11), 0.02).col(FENETRE), 0.4, emis=0.85, w=0.5, h=0.03, ao=0)]
         for q in _banniere(0, 0, 0.62, 2.5): P += [Part(q.vol.at(kx, 6.95, kz + 2.62), q.gloss, part=q.part, w=0.7, h=0.034)]
-        P += _tour(kx - 2.3, kz - 1.6, 1.35, 10.2, 3.2)
-    return dict(parts=P, tris=52000 if not bas else 40000, build=dict(portee=3.0, lim=((-10.6, -0.2, -12.4), (10.6, 14.2, 2.6)), ground=True, grade=(0.80, 0.22)))
+        P += tour(kx - 2.3, kz - 1.6, 1.35, 10.2, 3.2)
+    return dict(parts=P, tris=(24500 if not bas else 19000) if loin else (52000 if not bas else 40000), build=dict(lisse=2.4 if loin else 0.0, portee=3.0, lim=((-10.6, -0.2, -12.4), (10.6, 14.2, 2.6)), ground=True, grade=(0.80, 0.22)))
 
 
 def herse():

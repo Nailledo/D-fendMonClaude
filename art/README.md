@@ -23,6 +23,19 @@ pnpm art hero:samuel --apercu art/out     # avec sa planche (art/out n'est pas c
 Sans clé, tout le catalogue est reconstruit (quelques minutes). Une seule construction à la fois : le manifeste est
 réécrit à la fin. Variables utiles pour les planches : `VUES="25,25;-30,50"` (lacet, plongée), `PX`, `ECH`.
 
+Clés `castle:*:loin` : châteaux allégés pour les qualités basse et moyenne (murs lissés, toits pleins).
+
+## Images de l'interface
+
+Elles vont dans `packages/client/public/ui/` et sont commitées, comme les modèles.
+
+```bash
+cd art
+../.venv-art/bin/python papier.py       # parchemins, étiquettes, planches, cuirs, sceaux (3 s)
+../.venv-art/bin/python interface.py    # titre et icônes peintes, rendus par Blender
+../.venv-art/bin/python carte.py        # carte du royaume (3 min)
+```
+
 ## Ajouter un modèle
 
 1. Écrire dans `models/` une fonction qui rend `dict(parts=[Part(volume, brillance, …)], tris=…)`.

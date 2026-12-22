@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Fenetre from './Fenetre.svelte';
   import Ico from './Ico.svelte';
   import { CLASSES, ENEMIES, FAMILIES, SECRETS, SECRET_TOTAL, TOWERS, TRAITS } from '@dfend/shared';
   import { progress, ui } from '../state.svelte';
@@ -13,19 +14,9 @@
   const seenCount = $derived(enemies.filter((e) => progress.seen.includes(e.id)).length);
 </script>
 
-<div class="overlay-bg">
-  <div class="panel box">
-    <div class="head">
-      <h2>{@html ICON.book} Encyclopédie</h2>
-      <button class="btn small" onclick={() => (ui.overlay = null)}>Fermer</button>
-    </div>
-    <div class="seg">
-      <button class:on={tab === 'towers'} onclick={() => (tab = 'towers')}>Tours</button>
-      <button class:on={tab === 'enemies'} onclick={() => (tab = 'enemies')}>Ennemis ({seenCount})</button>
-      <button class:on={tab === 'heroes'} onclick={() => (tab = 'heroes')}>Classes du héros</button>
-      <button class:on={tab === 'secrets'} onclick={() => (tab = 'secrets')}>Secrets ({progress.secrets.length}/{SECRET_TOTAL})</button>
-    </div>
-    <div class="body scroll">
+<Fenetre titre="Encyclopédie" icone="livre" fb={ICON.book} largeur="1040px" haute onglet={tab} ononglet={(t) => (tab = t as typeof tab)}
+  onglets={[['towers', 'Tours'], ['enemies', `Ennemis (${seenCount})`], ['heroes', 'Classes'], ['secrets', `Secrets (${progress.secrets.length}/${SECRET_TOTAL})`]]}>
+    <div class="body">
       {#if tab === 'towers'}
         {#each FAMILIES as f, fi}
           <h3 style="--fc:{FAMILY_COLOR[fi]}">{FAMILY_NAME[fi]}</h3>
@@ -68,10 +59,10 @@
               <b>{known ? e.name : '???'}</b>
               <span class="small">{known ? e.desc : 'Pas encore rencontré.'}</span>
               {#if known}
-                <span class="small">PV {e.hp} · Armure {Math.round(e.armor * 100)} % · Magie {Math.round(e.mres * 100)} %{e.flying ? ' · Volant' : ''}</span>
+                <span class="small">PV {e.hp}, Armure {Math.round(e.armor * 100)} %, Magie {Math.round(e.mres * 100)} %{e.flying ? ', Volant' : ''}</span>
                 {@const ct = enemyCounters(e)}
-                <span class="ct weak"><b>Sensible à</b> {ct.weak.join(' · ')}</span>
-                {#if ct.strong.length}<span class="ct strong"><b>Résiste à</b> {ct.strong.join(' · ')}</span>{/if}
+                <span class="ct weak"><b>Sensible à</b> {ct.weak.join(', ')}</span>
+                {#if ct.strong.length}<span class="ct strong"><b>Résiste à</b> {ct.strong.join(', ')}</span>{/if}
               {/if}
             </div>
           {/each}
@@ -97,22 +88,17 @@
         </div>
       {/if}
     </div>
-  </div>
-</div>
+</Fenetre>
 
 <style>
-  .box { width: min(1000px, 100%); height: min(88vh, 900px); display: flex; flex-direction: column; gap: 14px; }
-  .head { display: flex; justify-content: space-between; align-items: center; }
-  h2 { margin: 0; font-size: 2em; display: flex; align-items: center; gap: 10px; }
   h3 { margin: 16px 0 10px; font-size: 1.45em; display: flex; align-items: center; gap: 10px; }
   h3:first-child { margin-top: 2px; }
-  h3::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--ink); background: var(--fc, var(--gold-fill)); }
-  .body { flex: 1; padding: 2px 8px 8px 2px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; align-items: start; }
+  h3::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--fc, var(--gold-fill)); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
   .card { display: flex; flex-direction: column; gap: 5px; align-items: center; text-align: center; padding: 12px 10px; min-width: 0;
-    background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); overflow-wrap: anywhere; }
-  .card img { width: 92px; height: 92px; background: linear-gradient(180deg, #a9d3f2 0 55%, #7cc242 55%); border: 2.5px solid var(--ink); border-radius: 50%; }
-  .card > b { font-weight: 900; font-size: 1.02em; line-height: 1.2; }
+    background: var(--panel-hi); border: 1.5px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); overflow-wrap: anywhere; }
+  .card img { width: 92px; height: 92px; background: var(--page); box-shadow: 0 0 0 2.5px #e3ac48, 0 4px 8px rgba(48, 26, 8, 0.35); border-radius: 50%; margin: 2px 0 6px; }
+  .card > b { font-family: var(--font-display); font-weight: 400; font-size: 1.2em; line-height: 1.2; }
   .card.unknown img { filter: brightness(0) opacity(0.5); }
   .small { font-size: 0.84em; font-weight: 700; color: var(--muted); line-height: 1.35; }
   .cost { font-family: var(--font-display); font-size: 1.1em; color: #a05f00; display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
@@ -123,20 +109,21 @@
   .sk li > span:last-child { display: flex; flex-direction: column; }
   .sk b { font-weight: 900; color: var(--text); }
   .sk li > span:last-child > span { color: var(--muted); font-weight: 700; }
-  .ic { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); overflow: hidden; }
+  .ic { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--page); overflow: hidden; }
   .ic :global(.icon) { width: 30px; height: 30px; margin: 0; vertical-align: 0; }
   .ic :global(svg.icon) { width: 18px; height: 18px; color: #fff; }
   .intro { margin: -4px 0 10px; }
   .traits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-  .trait { display: flex; gap: 10px; align-items: flex-start; padding: 10px; background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); }
+  .trait { display: flex; gap: 10px; align-items: flex-start; padding: 10px; background: var(--panel-hi); border: 1.5px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); }
   .trait div { display: flex; flex-direction: column; gap: 3px; }
-  .ti { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--tc); border: 2.5px solid var(--ink); color: #fff; }
+  .ti { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--tc); border: 1.5px solid var(--line); color: #fff; }
   .ti :global(.icon) { width: 22px; height: 22px; margin: 0; }
   .trait.unknown .ti { background: #888; }
   .heroes { display: flex; flex-direction: column; gap: 12px; }
-  .hrow { padding: 14px; background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r); box-shadow: 0 3px 0 var(--ink); }
+  .hrow { padding: 14px; background: var(--panel-hi); border: 1.5px solid var(--line); border-radius: var(--r); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); }
   .ct { font-size: 0.8em; font-weight: 700; line-height: 1.3; text-align: left; width: 100%; }
   .ct b { font-weight: 900; margin-right: 3px; }
   .ct.weak b { color: #2e7d32; }
   .ct.strong b { color: #c62828; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr 1fr; gap: 8px; } .card { padding: 10px 7px; } .sk li { grid-template-columns: 1fr; justify-items: center; text-align: center; } }
 </style>

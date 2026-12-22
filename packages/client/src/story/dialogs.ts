@@ -5,19 +5,19 @@ export interface Line {
   text: string;
 }
 
-export const SPEAKERS: Record<Speaker, { name: string; color: string }> = {
+export const SPEAKERS: Record<Speaker, { name: string }> = {
   /** le héros joué : nom et portrait remplacés par le pseudo et le personnage du joueur (Dialog.svelte) */
-  samuel: { name: 'Samuel', color: '#6aa8ff' },
-  ethan: { name: 'Princesse Ethan', color: '#f472b6' },
-  kessin: { name: 'Kessin', color: '#f26464' },
-  roi: { name: 'Le Roi Gontran', color: '#f2c94c' },
-  lyra: { name: 'Patoche', color: '#6fcf74' },
-  brom: { name: 'Matéo', color: '#e0954a' },
-  nox: { name: 'William', color: '#b48cff' },
-  grolbak: { name: 'Grôlbak', color: '#a3d65c' },
-  vasiere: { name: 'Mère Vasière', color: '#8fbf5a' },
-  narrateur: { name: 'Narrateur', color: '#c9bba4' },
-  corbeau: { name: 'Corbeau messager', color: '#a5b4c8' },
+  samuel: { name: 'Samuel' },
+  ethan: { name: 'Princesse Ethan' },
+  kessin: { name: 'Kessin' },
+  roi: { name: 'Le Roi Gontran' },
+  lyra: { name: 'Patoche' },
+  brom: { name: 'Matéo' },
+  nox: { name: 'William' },
+  grolbak: { name: 'Grôlbak' },
+  vasiere: { name: 'Mère Vasière' },
+  narrateur: { name: 'Narrateur' },
+  corbeau: { name: 'Corbeau messager' },
 };
 
 export interface LevelStory {

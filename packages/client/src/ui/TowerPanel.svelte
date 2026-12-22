@@ -1,147 +1,93 @@
 <script lang="ts">
   import Ico from './Ico.svelte';
-  import { FAMILIES, PRIO_NAMES, SHOOTERS, TOWERS, UNDO_SELL_S } from '@dfend/shared';
+  import { FAMILIES, PRIO_NAMES, SHOOTERS, TOWERS } from '@dfend/shared';
   import { app } from '../app';
   import { keyLabel, keys } from '../settings';
   import { ui } from '../state.svelte';
   import { FAMILY_COLOR, FAMILY_NAME, ICON } from './icons';
-  import { LEVEL_LABEL, compareStats, sellValue, towerStats, towerTags } from './towerStats';
+  import { compareStats, towerStats, towerTags } from './towerStats';
 
+  /**
+   * Fiche de la tour choisie. Elle ne répète pas les boutons du menu autour de la tour :
+   * elle dit ce que fait la tour, et ce que changerait l'amélioration survolée (ui.hoverLevel).
+   */
   const sel = $derived(ui.sel!);
-  const gold = $derived(ui.hud.gold);
   const fi = $derived(sel.fam ?? 0);
   const fam = $derived(FAMILIES[fi]);
   const lvl = $derived(sel.level ?? 0);
-  const sk = $derived((sel.sk ?? [0, 0]) as [number, number]);
   const cur = $derived(TOWERS[fam][lvl]);
-  const next = $derived(lvl < 2 ? TOWERS[fam][lvl + 1] : null);
-  const prep = $derived(ui.hud.state === 0);
-  const sell = $derived(sellValue(fi, lvl, sk, prep));
+  const vise = $derived(ui.hoverLevel > lvl && TOWERS[fam][ui.hoverLevel] ? ui.hoverLevel : -1);
   const mine = $derived(sel.mine !== false);
   const ownerName = $derived(ui.hud.players.find((p) => p.id === sel.owner)?.name ?? 'un allié');
+  const image = $derived(ui.portraits[`t_${fi}_${vise >= 0 ? vise : lvl}`]);
   const g = () => app.game;
-  /** aperçu de portée au sol pendant le survol d'une amélioration */
-  const hover = (target: number) => {
-    if (app.game) app.game.hoverLevel = target;
-  };
 </script>
 
-<div class="tp panel ui sheet-{ui.touch ? ui.sheet : 'none'}" class:open={!ui.touch || ui.panelOpen} role="region" aria-label="Tour sélectionnée" style="--fc:{FAMILY_COLOR[fi]}; --accent:{FAMILY_COLOR[fi]}" onpointerleave={() => hover(-1)}>
+<div class="tp panel fiche ui sheet-{ui.touch ? ui.sheet : 'none'}" class:open={!ui.touch || ui.panelOpen} role="region" aria-label="Tour sélectionnée" style="--fc:{FAMILY_COLOR[fi]}">
   <div class="th">
-    <small>{FAMILY_NAME[fi]} · {LEVEL_LABEL[lvl]}{#if !mine} · à {ownerName}{/if}</small>
-    <b>{cur.name}</b>
+    <span class="im">{#if image}<img src={image} alt="" />{/if}</span>
+    <div class="ti">
+      <b>{vise >= 0 ? TOWERS[fam][vise].name : cur.name}</b>
+      <span class="ni" title={lvl > 2 ? 'Spécialisation' : `Niveau ${lvl + 1} sur 3`}>{#each [0, 1, 2] as k}<i class:on={k <= lvl} class:vise={vise >= 0 && k > lvl && k <= vise}></i>{/each}{#if lvl > 2}<i class="et on"></i>{:else if vise > 2}<i class="et vise"></i>{/if}
+        <small>{mine ? FAMILY_NAME[fi] : `à ${ownerName}`}</small></span>
+    </div>
     {#if ui.touch}
-      <button class="btn small ghost more" class:open={ui.panelOpen} aria-expanded={ui.panelOpen} onclick={() => (ui.panelOpen = !ui.panelOpen)}>
-        {ui.panelOpen ? 'Moins' : 'Détails'}{@html ICON.down}
-      </button>
+      <button class="rond plus" class:open={ui.panelOpen} aria-label={ui.panelOpen ? 'Réduire' : 'Détails'} aria-expanded={ui.panelOpen} onclick={() => (ui.panelOpen = !ui.panelOpen)}>{@html ICON.down}</button>
     {/if}
   </div>
   {#if !ui.touch || ui.panelOpen}
-
-  {#if next}
-    <div class="cmp">
-      {#each compareStats(fam, lvl, lvl + 1) as r}
-        <span class="k">{r.label}</span><span class="from">{r.from}</span><span class="arr">→</span><span class="to" class:better={r.better} class:worse={r.worse}>{r.text}</span>
-      {/each}
+    <div class="stats">
+      {#if vise >= 0}
+        {#each compareStats(fam, lvl, vise) as r}<span class="k">{r.label}</span><span class="v">{#if r.from !== r.text}<s>{r.from}</s>{/if}<b class:better={r.better} class:worse={r.worse}>{r.text}</b></span>{/each}
+      {:else}
+        {#each towerStats(fam, lvl) as r}<span class="k">{r.label}</span><span class="v"><b>{r.text}</b></span>{/each}
+      {/if}
     </div>
-    <div class="tags">{#each towerTags(fam, lvl + 1) as t}<span>{t}</span>{/each}</div>
-    <div class="btns">
-      <button class="btn gold" class:poor={gold < next.cost} onpointerenter={() => hover(lvl + 1)} onfocus={() => hover(lvl + 1)} onclick={() => g()?.upgrade()}>
-        Améliorer · {next.cost}<span class="kbd">{keyLabel(keys.upgrade)}</span>
-      </button>
-      {#if mine}<button class="btn" onclick={() => g()?.sell()}>Vendre +{sell}<span class="kbd">{keyLabel(keys.sell)}</span></button>{/if}
-    </div>
-  {:else if lvl === 2}
-    <p class="hint">Choisissez une spécialisation : elle débloque deux compétences.</p>
-    <div class="specs">
-      {#each [1, 2] as s}
-        {@const spec = TOWERS[fam][2 + s]}
-        <button class="spec" style="--fc:{FAMILY_COLOR[fi]}" class:poor={gold < spec.cost} onpointerenter={() => hover(2 + s)} onfocus={() => hover(2 + s)} onclick={() => g()?.upgrade(s as 1 | 2)}>
-          <b>{spec.name}</b>
-          <span class="desc">{spec.desc}</span>
-          <span class="mini">{#each towerStats(fam, 2 + s).slice(0, 4) as r}<span>{r.label} <i>{r.text}</i></span>{/each}</span>
-          <span class="cost"><Ico k="coin" fb={ICON.coin} />{spec.cost}</span>
-        </button>
-      {/each}
-    </div>
-    {#if mine}<div class="btns one"><button class="btn" onclick={() => g()?.sell()}>Vendre +{sell}<span class="kbd">{keyLabel(keys.sell)}</span></button></div>{/if}
-  {:else}
-    <div class="stats">{#each towerStats(fam, lvl) as r}<span class="k">{r.label}</span><span class="v">{r.text}</span>{/each}</div>
-    <div class="skills">
-      {#each cur.skills ?? [] as s, i}
-        {@const rank = sk[i]}
-        <button class="sk" class:poor={rank < 3 && gold < s.costs[rank]} disabled={rank >= 3} onclick={() => g()?.skill(i as 0 | 1)}>
-          <span class="sn"><b>{s.name}</b><span class="pips">{#each [0, 1, 2] as k}<i class:on={k < rank}></i>{/each}</span></span>
-          <span class="desc">{s.desc}</span>
-          <span class="cost">{#if rank < 3}<Ico k="coin" fb={ICON.coin} />{s.costs[rank]}{:else}Maximum{/if}</span>
-        </button>
-      {/each}
-    </div>
-    {#if mine}<div class="btns one"><button class="btn" onclick={() => g()?.sell()}>Vendre +{sell}<span class="kbd">{keyLabel(keys.sell)}</span></button></div>{/if}
-  {/if}
-
-  {#if SHOOTERS.includes(fi) && mine}
-    <div class="prio" role="radiogroup" aria-label="Priorité de ciblage">
-      <span class="pl"><Ico k="target" fb={ICON.target} /> Cible<span class="kbd">{keyLabel(keys.prio)}</span></span>
-      {#each PRIO_NAMES as n, p}
-        <button role="radio" aria-checked={(sel.prio ?? 0) === p} class:on={(sel.prio ?? 0) === p} onclick={() => g()?.setPrio(p)}>{n}</button>
-      {/each}
-    </div>
-  {/if}
-  {#if fam === 'barracks' && mine}
-    <button class="btn ghost rally" onclick={() => g()?.startRally()}><Ico k="flag" fb={ICON.flag} /> Déplacer le point de ralliement<span class="kbd">{keyLabel(keys.rally)}</span></button>
-  {/if}
-  {#if mine}
-    <p class="undo">{prep ? 'Préparation : la revente rend tout l’or tant que la première vague n’est pas lancée.' : `Remboursement intégral pendant ${UNDO_SELL_S} s après un achat.`}</p>
-  {:else}
-    <p class="undo">Vous payez avec votre or ; seul {ownerName} peut vendre la tour.</p>
-  {/if}
+    <div class="tags">{#each towerTags(fam, vise >= 0 ? vise : lvl) as t}<span>{t}</span>{/each}</div>
+    {#if SHOOTERS.includes(fi) && mine}
+      <div class="prio">
+        <span class="pl"><Ico k="target" fb={ICON.target} /> Vise en priorité <span class="kbd">{keyLabel(keys.prio)}</span></span>
+        <div class="seg" role="radiogroup" aria-label="Priorité de ciblage">
+          {#each ['1er', 'Dernier', 'Fort', 'Proche'] as n, p}
+            <button role="radio" title={PRIO_NAMES[p]} aria-checked={(sel.prio ?? 0) === p} class:on={(sel.prio ?? 0) === p} onclick={() => g()?.setPrio(p)}>{n}</button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {#if !mine}<p class="note">Vous pouvez l’améliorer avec votre or ; seul {ownerName} peut la vendre.</p>{/if}
   {/if}
 </div>
 
 <style>
-  .tp { position: absolute; right: 10px; bottom: 10px; width: min(360px, calc(100vw - 20px)); padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 0.93em; max-height: calc(100vh - 140px); overflow: auto; }
-  .th { position: relative; display: flex; flex-direction: column; gap: 3px; }
-  .more { position: absolute; right: -4px; top: 50%; transform: translateY(-50%); padding: 6px 10px; min-height: 36px; gap: 4px; }
-  .more :global(.icon) { transition: transform 0.15s; }
-  .more.open :global(.icon) { transform: rotate(180deg); }
-  .th small { align-self: flex-start; font-size: 11.5px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); background: var(--fc); border: 2px solid var(--ink); border-radius: 99px; padding: 0 9px; }
-  .th b { font-family: var(--font-display); font-weight: 400; font-size: 1.75em; line-height: 1; }
-  .cmp, .stats { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px 10px; font-variant-numeric: tabular-nums; align-items: baseline; }
-  .stats { grid-template-columns: 1fr auto; }
-  .k, .from, .arr { color: var(--muted); font-weight: 700; }
-  .from { text-align: right; }
-  .to, .v { font-weight: 900; text-align: right; }
-  .to.better { color: var(--good); }
-  .to.worse { color: var(--bad); }
-  .tags { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tags span { font-size: 11px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 8px; border-radius: 99px; border: 2px solid var(--ink); background: var(--panel-hi); }
-  .btns { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; }
-  .btns.one { grid-template-columns: 1fr; }
-  .btns .btn, .rally { padding: 9px 10px; font-size: 0.95em; }
-  .poor { opacity: 0.6; }
-  .hint { margin: 0; color: var(--muted); }
-  .specs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .spec, .sk { cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 2.5px solid var(--ink); color: var(--text); font: inherit;
-    background: var(--toon-cream); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); transition: transform 0.08s; }
-  .spec { box-shadow: inset 0 6px 0 var(--fc), 0 3px 0 var(--ink); }
-  .spec:hover, .sk:hover:not(:disabled), .spec:focus-visible, .sk:focus-visible { transform: translateY(-2px); }
-  .sk:disabled { cursor: default; opacity: 0.7; }
-  .spec b, .sk b { font-family: var(--font-display); font-weight: 400; font-size: 1.15em; }
-  .desc { font-size: 12.5px; font-weight: 700; color: var(--muted); line-height: 1.3; }
-  .mini { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--muted); }
-  .mini i { font-style: normal; font-weight: 900; color: var(--text); }
-  .cost { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-display); font-size: 1.1em; color: #a05f00; margin-top: auto; font-variant-numeric: tabular-nums; }
-  .skills { display: grid; grid-template-columns: 1fr; gap: 6px; }
-  .sn { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .pips { display: flex; gap: 3px; }
-  .pips i { width: 11px; height: 11px; border-radius: 50%; background: #d8bf8f; border: 1.5px solid var(--ink); }
-  .pips i.on { background: var(--gold-fill); }
-  .prio { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; align-items: center; gap: 4px; }
-  .prio .pl { grid-column: 1 / -1; }
-  .prio .pl { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-right: 2px; }
-  .prio button { font: inherit; font-size: 12px; font-weight: 900; padding: 4px 7px; min-height: 32px; white-space: nowrap; border: 2px solid var(--ink); border-radius: 99px; background: var(--toon-cream); color: var(--text); cursor: pointer; }
-  .prio button.on { background: var(--fc); box-shadow: inset 0 -2px 0 rgba(0,0,0,0.2); }
-  .undo { margin: 0; font-size: 12px; font-weight: 700; color: var(--faint); }
-  .kbd { margin-left: 2px; }
+  .tp { position: absolute; right: 18px; bottom: 18px; width: min(280px, calc(100vw - 20px)); display: flex; flex-direction: column; gap: 9px; font-size: 0.93em; max-height: calc(100vh - 140px); overflow: visible; animation: pop 0.16s ease; }
+  .th { display: flex; align-items: center; gap: 11px; }
+  .im { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; background: radial-gradient(circle at 50% 26%, color-mix(in srgb, var(--fc) 40%, #fff), var(--fc) 55%, color-mix(in srgb, var(--fc) 45%, #4a2c12)); box-shadow: 0 0 0 2.5px #e3ac48, 0 3px 6px rgba(48, 26, 8, 0.35); }
+  .im img { position: absolute; left: 50%; bottom: 3px; width: 118%; transform: translateX(-50%); -webkit-mask: linear-gradient(#000 88%, transparent 100%); mask: linear-gradient(#000 88%, transparent 100%); }
+  .ti { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .ti b { font-family: var(--font-display); font-weight: 400; font-size: 1.45em; line-height: 1; }
+  .ni { display: flex; align-items: center; gap: 4px; }
+  .ni i { width: 13px; height: 13px; border-radius: 50%; background: rgba(120, 78, 30, 0.25); box-shadow: inset 0 1px 2px rgba(90, 50, 20, 0.4); }
+  .ni i.on { background: radial-gradient(circle at 40% 30%, #fff0a8, #f0a020 70%); box-shadow: 0 0 0 1px #a86412; }
+  .ni i.vise { background: #8fd866; box-shadow: 0 0 0 1px #2f8a3a; animation: vise 0.9s ease-in-out infinite; }
+  .ni i.et { border-radius: 3px; transform: rotate(45deg) scale(0.9); margin-left: 3px; }
+  @keyframes vise { 50% { opacity: 0.45; } }
+  .ni small { margin-left: 5px; font-weight: 800; color: var(--muted); font-size: 0.92em; }
+  .stats { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; align-items: baseline; font-variant-numeric: tabular-nums; }
+  .k { color: var(--muted); font-weight: 700; }
+  .v { text-align: right; font-weight: 700; white-space: nowrap; }
+  .v b { font-weight: 900; }
+  .v s { margin-right: 7px; color: var(--faint); font-size: 0.92em; }
+  .better { color: var(--good); }
+  .worse { color: var(--bad); }
+  .tags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .tags span { padding: 1px 10px; border-radius: 99px; background: rgba(150, 100, 30, 0.16); font-weight: 800; font-size: 0.88em; }
+  .prio { display: flex; flex-direction: column; gap: 5px; }
+  .pl { display: flex; align-items: center; gap: 4px; font-weight: 800; color: var(--muted); font-size: 0.92em; }
+  .pl :global(.icon) { width: 22px; height: 22px; margin: 0; }
+  .prio .seg > button { padding: 6px 4px; font-size: 0.9em; min-height: 32px; }
+  .note { margin: 0; font-size: 0.9em; font-weight: 700; color: var(--muted); }
+  .plus { width: 38px; height: 38px; }
+  .plus :global(.icon) { transition: transform 0.15s; transform: rotate(180deg); }
+  .plus.open :global(.icon) { transform: none; }
+  :global(.touch) .im { width: 48px; height: 48px; }
 </style>

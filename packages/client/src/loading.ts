@@ -42,7 +42,7 @@ export async function endLoading(minVisible = 450) {
  * Préchauffe le rendu : compile tous les shaders (y compris ceux des ombres) et envoie les textures au GPU
  * avant que la scène ne s'affiche, pour éviter les saccades à la première apparition d'un modèle ou d'un effet.
  */
-export async function warmup(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+export async function warmup(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, draw = () => gl.render(scene, camera)) {
   const restore: (() => void)[] = [];
   scene.traverse((o) => {
     const m = o as THREE.Mesh & { isInstancedMesh?: boolean; count?: number };
@@ -59,8 +59,8 @@ export async function warmup(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera
     // compilation en parallèle si le navigateur la propose (sinon three.js le signale à chaque appel)
     if (gl.extensions.has('KHR_parallel_shader_compile')) await gl.compileAsync(scene, camera);
     else gl.compile(scene, camera);
-    // un rendu complet : passe d'ombres, envoi des textures et des tampons
-    gl.render(scene, camera);
+    // un rendu complet, par le même chemin qu'en jeu : ombres, textures, tampons, image finale
+    draw();
   } catch (e) {
     console.warn('Préchauffage du rendu incomplet :', e);
   }

@@ -62,8 +62,8 @@ export function towerStats(fam: Family, level: number): StatRow[] {
     { label: 'Dégâts / s', value: dps, text: num(dps) + (chain > 1 ? ` (×${chain} cibles)` : '') },
   ];
   if (t.splash) rows.push({ label: 'Zone', value: t.splash, text: num(t.splash) });
-  if (t.slow) rows.push({ label: 'Ralentit', value: t.slow[0], text: `${pct(t.slow[0])} · ${num(t.slow[1])} s` });
-  if (t.burn) rows.push({ label: 'Brûlure', value: t.burn[0], text: `${t.burn[0]}/s · ${t.burn[1]} s` });
+  if (t.slow) rows.push({ label: 'Ralentit', value: t.slow[0], text: `${pct(t.slow[0])}, ${num(t.slow[1])} s` });
+  if (t.burn) rows.push({ label: 'Brûlure', value: t.burn[0], text: `${t.burn[0]}/s, ${t.burn[1]} s` });
   return rows;
 }
 

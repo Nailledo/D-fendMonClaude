@@ -8,9 +8,10 @@
   import { TRAIT_ICON, enemyTraits } from './enemyTraits';
   import HeroBadge from './HeroBadge.svelte';
   import { ICON } from './icons';
+  import { imageUrl } from './images';
 
-  // positions des niveaux sur la carte (en %)
-  const POS = [[12, 74], [24, 56], [17, 34], [38, 40], [50, 62], [64, 44], [74, 26], [88, 16]];
+  // positions des niveaux sur la maquette, en % de l'image (affichées par art/carte.py)
+  const POS = [[12.7, 68.7], [24.4, 56.8], [16.1, 39.2], [37.0, 44.4], [47.8, 62.8], [63.6, 49.5], [75.0, 36.1], [87.7, 31.9]];
   const BIOME = ['Vallée d’Aubeclair', 'Vallée d’Aubeclair', 'Vallée d’Aubeclair', 'Marais de Brumenoire', 'Marais de Brumenoire', 'Terres de Cendre', 'Terres de Cendre', 'Citadelle de Kessin'];
   const DIFF_HINT = ['20 vies, ennemis affaiblis : pour découvrir l’histoire.', '20 vies : la difficulté prévue, exigeante.', 'Une seule vie. Aucune erreur permise.'];
   let sel = $state(Math.min(progress.unlocked, LEVELS.length - 1));
@@ -42,208 +43,193 @@
     app.connect();
   }
 
-  // ---- carte peinte à l'aquarelle sur le papier du conteur (SVG, déterministe) ----
-  const W = 160, H = 100;
-  const route = POS.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * W) / 100} ${y}`).join(' ');
+  // ---- la carte glisse pour amener le chapitre choisi au centre de la partie visible ----
+  let vue: HTMLElement | undefined = $state();
+  let cote: HTMLElement | undefined = $state();
+  let pose = false;
+  function centrer(i: number, doux = true) {
+    if (!vue) return;
+    const im = vue.firstElementChild as HTMLElement, r = vue.getBoundingClientRect(), p = cote!.getBoundingClientRect();
+    // panneau à droite (ordinateur, paysage) ou dessous (portrait)
+    const w = p.top > r.top + 40 ? r.width : p.left - r.left, L = im.offsetWidth, H = im.offsetHeight;
+    vue.scrollTo({ left: (POS[i][0] / 100) * L - w / 2, top: (POS[i][1] / 100) * H - r.height / 2, behavior: doux ? 'smooth' : 'auto' });
+  }
+  $effect(() => {
+    const i = sel;
+    centrer(i, pose);
+    pose = true;
+  });
+  // glisser la carte à la souris (au tactile, le défilement natif suffit)
+  let prise: { x: number; y: number; l: number; t: number } | null = null;
+  const saisir = (e: PointerEvent) => { if (e.pointerType === 'mouse' && vue) prise = { x: e.clientX, y: e.clientY, l: vue.scrollLeft, t: vue.scrollTop }; };
+  const glisser = (e: PointerEvent) => { if (prise && vue) { vue.scrollLeft = prise.l - (e.clientX - prise.x); vue.scrollTop = prise.t - (e.clientY - prise.y); } };
+  const REGIONS: [string, number, number, string][] = [['Vallée d’Aubeclair', 21, 84, '#3f8f3c'], ['Marais de Brumenoire', 45, 83, '#4a6f52'], ['Terres de Cendre', 74, 78, '#6b3d4c']];
 </script>
 
-<div class="wrap ui paper">
-  <div class="map">
-    <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" class="bg" aria-hidden="true">
-      <defs>
-        <filter id="wc" x="-20%" y="-20%" width="140%" height="140%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="3" seed="4" />
-          <feDisplacementMap in="SourceGraphic" scale="9" />
-          <feGaussianBlur stdDeviation="1.1" />
-        </filter>
-        <filter id="edge" x="-5%" y="-5%" width="110%" height="110%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.4" numOctaves="2" seed="9" />
-          <feDisplacementMap in="SourceGraphic" scale="1.2" />
-        </filter>
-        <radialGradient id="vig" cx="50%" cy="50%" r="75%"><stop offset="60%" stop-color="#e8d6ac" stop-opacity="0" /><stop offset="100%" stop-color="#b9955a" stop-opacity="0.55" /></radialGradient>
-      </defs>
-      <rect width={W} height={H} fill="#f3e7c9" />
-      <!-- lavis des trois contrées -->
-      <g filter="url(#wc)" opacity="0.62">
-        <ellipse cx="30" cy="62" rx="40" ry="44" fill="#8cc06a" />
-        <ellipse cx="22" cy="80" rx="26" ry="20" fill="#6fae4c" />
-        <ellipse cx="74" cy="56" rx="26" ry="32" fill="#7a8fb0" />
-        <ellipse cx="78" cy="66" rx="16" ry="14" fill="#8a6fae" />
-        <ellipse cx="124" cy="32" rx="42" ry="34" fill="#c76b4c" />
-        <ellipse cx="140" cy="16" rx="22" ry="18" fill="#8f3a2c" />
-      </g>
-      <!-- quelques arbres et montagnes à l'encre -->
-      <g fill="none" stroke="#2d2416" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" filter="url(#edge)">
-        <path d="M6 52 l2 -5 l2 5 z M9 46 l2 -5 l2 5 z M34 70 l2 -5 l2 5 z M42 82 l2 -5 l2 5 z M30 24 l2 -5 l2 5 z" />
-        <path d="M58 30 q2 -3 4 0 q2 -3 4 0 M92 44 q2 -3 4 0 q2 -3 4 0" />
-        <path d="M100 18 l5 -9 l5 9 M108 18 l6 -11 l6 11 M126 54 l5 -8 l5 8 M148 40 l4 -7 l4 7" />
-      </g>
-      <rect width={W} height={H} fill="url(#vig)" />
-      <!-- la route du chevalier : pointillés à l'encre -->
-      <path d={route} fill="none" stroke="#f6ecd2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="0.8" />
-      <path d={route} fill="none" stroke="#2d2416" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
-    </svg>
-    <!-- rose des vents -->
-    <svg class="rose" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="#2d2416" stroke-width="1"><circle cx="20" cy="20" r="11" /><path d="M20 2 L23 20 L20 38 L17 20 Z M2 20 L20 17 L38 20 L20 23 Z" fill="rgba(246,236,210,.8)" /><path d="M20 2 L23 20 L20 20 Z M38 20 L20 23 L20 20 Z" fill="#2d2416" /></g><text x="20" y="1" text-anchor="middle" font-size="5" fill="#2d2416" font-family="IM Fell English SC, serif">N</text></svg>
-    <span class="blabel" style="left:5%;top:88%">Vallée d’Aubeclair</span>
-    <span class="blabel" style="left:44%;top:78%">Marais de Brumenoire</span>
-    <span class="blabel" style="left:60%;top:60%">Terres de Cendre</span>
+<svelte:window onresize={() => centrer(sel, false)} onpointermove={glisser} onpointerup={() => (prise = null)} />
 
-    {#each LEVELS as l, i}
-      {@const locked = i > progress.unlocked}
-      {@const done = stars(i) > 0}
-      <button class="node" class:locked class:done class:on={sel === i} disabled={locked}
-        style="left:{POS[i][0]}%;top:{POS[i][1]}%" aria-label="Niveau {i + 1} : {l.name}{locked ? ' (verrouillé)' : ''}"
-        onclick={() => { sel = i; audio.play('click'); }}>
-        <span class="hx">{#if locked}<Ico k="lock" fb={ICON.lock} />{:else}{i + 1}{/if}</span>
-        {#if l.boss}<span class="bossmark" title="Boss"><Ico k="skull" fb="" /></span>{/if}
-        {#if done}<span class="stars">{#each [0, 1, 2] as k}<Ico k={k < stars(i) ? 'star' : 'starEmpty'} fb={k < stars(i) ? ICON.star : ICON.starEmpty} />{/each}</span>{/if}
-      </button>
-    {/each}
-
-    <div class="top">
-      <button class="btn" onclick={() => (ui.screen = 'title')}>{@html ICON.back} Menu</button>
-      <button class="btn" onclick={() => (ui.overlay = 'atelier')}>{@html ICON.tree} Atelier{#if availableStars() > 0}<span class="avail">{availableStars()}</span>{/if}</button>
-      <span class="total"><Ico k="star" fb={ICON.star} /> {totalStars} / {LEVELS.length * 3}</span>
+<div class="wrap ui">
+  <div class="vue" bind:this={vue} onpointerdown={saisir} role="presentation">
+    <div class="carte">
+      <img src={imageUrl('royaume')} alt="" draggable="false" />
+      {#each REGIONS as [n, x, y, c]}<span class="region" style="left:{x}%;top:{y}%;--c:{c}">{n}</span>{/each}
+      {#each LEVELS as l, i}
+        {@const locked = i > progress.unlocked}
+        {@const done = stars(i) > 0}
+        <button class="node" class:locked class:done class:on={sel === i} class:ici={i === progress.unlocked} disabled={locked}
+          style="left:{POS[i][0]}%;top:{POS[i][1]}%" aria-label="Chapitre {i + 1} : {l.name}{locked ? ' (verrouillé)' : ''}"
+          onclick={() => { sel = i; audio.play('click'); }}>
+          <span class="hx">{#if locked}<Ico k="lock" fb={ICON.lock} />{:else}{i + 1}{/if}</span>
+          {#if l.boss && !locked}<span class="bossmark" title="Boss"><Ico k="skull" fb="" /></span>{/if}
+          {#if done}<span class="stars">{#each [0, 1, 2] as k}<Ico k={k < stars(i) ? 'star' : 'starEmpty'} fb={k < stars(i) ? ICON.star : ICON.starEmpty} />{/each}</span>{/if}
+          {#if sel === i && ui.portraits[ui.hero]}<span class="pion"><img src={ui.portraits[ui.hero]} alt="" /></span>{/if}
+        </button>
+      {/each}
     </div>
   </div>
 
-  <aside class="side panel">
-    <div class="info scroll">
-    <header>
-      <p class="eyebrow">{BIOME[sel]} · chapitre {sel + 1}</p>
-      <h2>{level.name}</h2>
+  <div class="barre">
+    <button class="rond" aria-label="Retour à l’accueil" title="Retour à l’accueil" onclick={() => (ui.screen = 'title')}>{@html ICON.back}</button>
+    <span class="bourse" title="Étoiles gagnées dans l’histoire"><Ico k="star" fb={ICON.star} />{totalStars}<small>/ {LEVELS.length * 3}</small></span>
+    <button class="at verre" onclick={() => (ui.overlay = 'atelier')}><Ico k="atelier" fb={ICON.tree} />Atelier{#if availableStars() > 0}<em>{availableStars()}</em>{/if}</button>
+  </div>
+
+  <aside class="cote panel fen" bind:this={cote}>
+    <div class="tete">
+      <div class="tt"><span>Chapitre {sel + 1}, {BIOME[sel]}</span><h2>{level.name}</h2></div>
+    </div>
+    <div class="corps">
       <p class="facts">
         <span><Ico k="horn" fb={ICON.horn} />{level.waves} vagues</span>
-        <span>{@html ROUTE}{paths} chemin{paths > 1 ? 's' : ''}</span>
+        <span><Ico k="flag" fb={ROUTE} />{paths} chemin{paths > 1 ? 's' : ''}</span>
         {#if best.some((b) => b > 0)}<span><Ico k="star" fb={ICON.star} />{Math.max(...best.map((b) => b ?? 0))} / 3</span>{/if}
       </p>
-    </header>
-
-    <section>
-      <h3 class="lbl">Ennemis</h3>
-      <ul class="foes">
-        {#each roster as f}
-          {@const tr = enemyTraits(f)}
-          <li class:boss={f.boss} title="{f.name}{tr.length ? ' : ' + tr.join(', ') : ''}">
-            <span class="fp">
-              {#if ui.portraits['e_' + f.id]}<img src={ui.portraits['e_' + f.id]} alt="" />{/if}
-              {#if tr[0] && TRAIT_ICON[tr[0]]}<span class="tb" title={tr[0]}>{@html TRAIT_ICON[tr[0]]}</span>{/if}
-            </span>
-            <span class="fn">{f.boss ? f.name.split(',')[0] : f.name}</span>
-          </li>
-        {/each}
-      </ul>
-      {#if legend.length}
-        <p class="legend">{#each legend as t}<span><i>{@html TRAIT_ICON[t]}</i>{t}</span>{/each}</p>
-      {/if}
-    </section>
-
-    <section>
-      <h3 class="lbl">Difficulté</h3>
-      <div class="seg diff">
-        {#each DIFFICULTY_NAMES as d, i}
-          <button class:on={diff === i} disabled={i === 2 && !nightmareOk} onclick={() => setDifficulty(i as Difficulty)}
-            title={i === 2 && !nightmareOk ? 'Obtenez 3 étoiles en Vétéran sur ce niveau' : DIFF_HINT[i]}>
-            {#if i === 2 && !nightmareOk}{@html LOCK}{/if}<span>{d}</span>
-          </button>
-        {/each}
-      </div>
-      <p class="hint">{DIFF_HINT[diff]}</p>
-    </section>
-
-    <section>
-      <h3 class="lbl">Héros</h3>
+      <section>
+        <ul class="foes">
+          {#each roster as f}
+            {@const tr = enemyTraits(f)}
+            <li class:boss={f.boss} title="{f.name}{tr.length ? ' : ' + tr.join(', ') : ''}">
+              <span class="fp">
+                {#if ui.portraits['e_' + f.id]}<img src={ui.portraits['e_' + f.id]} alt="" />{/if}
+                {#if tr[0] && TRAIT_ICON[tr[0]]}<span class="tb" title={tr[0]}>{@html TRAIT_ICON[tr[0]]}</span>{/if}
+              </span>
+              <span class="fn">{f.boss ? f.name.split(',')[0] : f.name}</span>
+            </li>
+          {/each}
+        </ul>
+        {#if legend.length}<p class="legend">{#each legend as t}<span><i>{@html TRAIT_ICON[t]}</i>{t}</span>{/each}</p>{/if}
+      </section>
+      <section>
+        <div class="seg diff" role="radiogroup" aria-label="Difficulté">
+          {#each DIFFICULTY_NAMES as d, i}
+            <button role="radio" aria-checked={diff === i} class:on={diff === i} disabled={i === 2 && !nightmareOk} onclick={() => setDifficulty(i as Difficulty)}
+              title={i === 2 && !nightmareOk ? 'Obtenez 3 étoiles en Vétéran sur ce niveau' : DIFF_HINT[i]}>
+              {#if i === 2 && !nightmareOk}{@html LOCK}{/if}<span>{d}</span>
+            </button>
+          {/each}
+        </div>
+        <p class="hint">{DIFF_HINT[diff]}</p>
+      </section>
       <HeroBadge />
-    </section>
     </div>
-
-    <div class="cta">
+    <div class="pied">
       <button class="btn gold big" onclick={play}>Jouer</button>
-      <div class="sub">
-        <button class="btn" onclick={coop}>{@html ICON.users} En coop</button>
-        {#if sel === 0 && progress.seenPrologue}
-          <button class="btn" onclick={() => { ui.replayPrologue = true; play(); }}>{@html ICON.play} Prologue</button>
-        {/if}
-      </div>
+      <button class="btn" onclick={coop} title="Jouer ce chapitre à plusieurs"><Ico k="coop" fb={ICON.users} />À plusieurs</button>
+      {#if sel === 0 && progress.seenPrologue}
+        <button class="btn" onclick={() => { ui.replayPrologue = true; play(); }}>Revoir le prologue</button>
+      {/if}
     </div>
   </aside>
 </div>
 
 <style>
-  .avail { margin-left: 6px; min-width: 22px; padding: 0 6px; border-radius: 99px; border: 2px solid var(--ink); background: var(--gold-fill); font-weight: 900; font-size: 0.85em; }
-  .wrap { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr 370px; gap: 0; background: #3a2a1c; }
-  .map { position: relative; overflow: hidden; min-height: 0; margin: 14px 0 14px 14px; border: 2px solid var(--ink); box-shadow: inset 0 0 0 6px #f3e7c9, inset 0 0 0 7px rgba(45, 36, 22, 0.5), 0 12px 30px rgba(0, 0, 0, 0.4); }
-  .bg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .rose { position: absolute; right: 22px; bottom: 18px; width: 70px; height: 70px; opacity: 0.8; pointer-events: none; }
-  .blabel { position: absolute; transform: translate(0, -50%) rotate(-4deg); font-family: var(--font-story-sc); font-size: clamp(15px, 1.7vw, 23px); letter-spacing: 0.08em; color: var(--ink); pointer-events: none; white-space: nowrap; opacity: 0.85; }
-  /* sceaux de cire : rouge = à jouer, or = terminé, encre = verrouillé */
-  .node { position: absolute; transform: translate(-50%, -50%); width: 58px; height: 58px; padding: 0; border: 0; background: none; cursor: pointer; transition: transform 0.12s; }
-  .node:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.08) rotate(-4deg); }
-  .hx { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-story); font-size: 26px; color: #f6d77a;
-    border-radius: 47% 53% 50% 50% / 52% 48% 52% 48%; background: radial-gradient(circle at 35% 30%, #d9534a, #a8322b 58%, #6f1c17); box-shadow: inset 0 0 0 4px rgba(111, 28, 23, 0.65), inset 0 0 0 6px rgba(246, 215, 122, 0.55), 0 3px 4px rgba(40, 20, 5, 0.45); }
-  .node.done .hx { background: radial-gradient(circle at 35% 30%, #ffe07a, #e0a92e 58%, #9a6a12); color: #5a3a06; box-shadow: inset 0 0 0 4px rgba(120, 80, 10, 0.55), inset 0 0 0 6px rgba(255, 245, 200, 0.6), 0 3px 4px rgba(40, 20, 5, 0.45); }
-  .node.locked .hx { background: rgba(246, 236, 210, 0.85); color: var(--ink); border: 2px dashed var(--ink); box-shadow: none; }
-  .node.on::before { content: ''; position: absolute; inset: -10px; border-radius: 50%; border: 2px solid var(--ink); box-shadow: 0 0 0 4px rgba(246, 236, 210, 0.85), 0 0 0 5px var(--ink); }
-  .node.locked { cursor: not-allowed; }
-  .hx :global(.icon) { width: 22px; height: 22px; opacity: 0.8; }
-  .bossmark { position: absolute; right: -12px; top: -12px; width: 28px; height: 28px; border-radius: 50%; background: #2d2416; border: 2px solid #f6ecd2; display: grid; place-items: center; }
-  .bossmark :global(.ico3d) { width: 32px; height: 32px; margin: 0; vertical-align: 0; }
-  .stars { position: absolute; left: 50%; bottom: -22px; transform: translateX(-50%); display: flex; gap: 1px; }
-  .stars :global(.icon) { width: 18px; height: 18px; }
-  .top { position: absolute; left: 22px; top: 22px; display: flex; gap: 10px; align-items: stretch; }
-  .total { display: flex; align-items: center; gap: 6px; padding: 6px 14px; font-family: var(--font-story); font-size: 1.25em; font-variant-numeric: lining-nums tabular-nums; background: rgba(246, 236, 210, 0.9); border: 2px solid var(--ink); border-radius: 99px; }
-  .total :global(.icon) { width: 22px; height: 22px; }
-  /* page de droite : le contenu défile, les boutons restent dessous (hors du défilement, sans fond propre) */
-  .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; padding: 20px 20px 18px; margin: 14px; }
-  .info { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; margin: 0 -8px; padding: 0 8px 4px; }
-  header { display: flex; flex-direction: column; gap: 6px; }
-  .eyebrow { margin: 0; }
-  h2 { margin: 0; font-size: 2.2em; line-height: 1.05; }
-  .facts { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-weight: 900; font-size: 0.92em; color: var(--muted); }
-  .facts span { display: inline-flex; align-items: center; gap: 5px; }
-  .facts :global(.icon) { width: 22px; height: 22px; margin: 0; vertical-align: 0; }
-  section { display: flex; flex-direction: column; gap: 10px; }
-  .lbl { margin: 0; font-family: var(--font-story-sc); font-weight: 400; font-size: 17px; letter-spacing: 0.06em; color: var(--muted); display: flex; align-items: center; gap: 10px; }
-  .lbl::after { content: ''; flex: 1; height: 1px; background: rgba(45, 36, 22, 0.35); }
-  /* ennemis : portraits ronds, nom dessous, pastille du trait principal */
-  .foes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px 6px; }
-  .foes li { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; cursor: help; }
-  .fp { position: relative; width: 48px; height: 48px; }
-  .fp img { width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--ink); background: radial-gradient(circle at 50% 60%, #fbf4e2, #e6d3a8); display: block; }
-  .boss .fp img { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad); }
-  .tb { position: absolute; right: -4px; bottom: -2px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: #f6ecd2; border: 1.5px solid #f6ecd2; }
-  .boss .tb { background: var(--bad); }
-  .tb :global(.icon) { width: 13px; height: 13px; margin: 0; vertical-align: 0; }
-  .fn { font-size: 11.5px; font-weight: 800; line-height: 1.15; max-width: 100%; }
+  .wrap { position: fixed; inset: 0; background: #efddb2 url('/ui/papier.webp'); --cote: 372px; }
+  /* la carte couvre l'écran ; le panneau flotte dessus et la carte se recentre dans ce qui reste visible */
+  .vue { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; container-type: size; cursor: grab; overscroll-behavior: contain; }
+  .vue::-webkit-scrollbar { display: none; }
+  .vue:active { cursor: grabbing; }
+  .carte { position: relative; box-sizing: content-box; width: max(100cqw, 160cqh); aspect-ratio: 1.6; padding-right: 0; }
+  .carte > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
+  .carte::after { content: ''; position: absolute; left: 100%; top: 0; width: var(--cote); height: 100%; }
+  .region { position: absolute; transform: translate(-50%, -50%); padding: 4px 20px 6px; font-family: var(--font-display); font-size: clamp(14px, 1.35vw, 20px); color: var(--ink); border: 0 solid transparent; border-image: url('/ui/etiquette-kraft.webp') 60 fill / 17px 22px / 7px 8px stretch; pointer-events: none; white-space: nowrap; }
+
+  .node { position: absolute; transform: translate(-50%, -50%); width: 56px; height: 56px; padding: 0; border: 0; background: none; cursor: pointer; transition: transform 0.14s; }
+  .node:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.1); }
+  .node.on { z-index: 3; }
+  .hx { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; font-family: var(--font-display); font-size: 27px; line-height: 1; color: #fff; text-shadow: 0 2px 3px rgba(70, 8, 4, 0.85); background: url('/ui/sceau-rouge.webp') center / 122% no-repeat; }
+  .done .hx { background-image: url('/ui/sceau-ocre.webp'); text-shadow: 0 2px 3px rgba(74, 36, 6, 0.9); }
+  .locked { width: 46px; height: 46px; cursor: default; }
+  .locked .hx { background-image: url('/ui/sceau-gris.webp'); }
+  .locked .hx :global(.icon) { width: 32px; height: 32px; margin: 0; }
+  .ici .hx { animation: ici 1.7s ease-in-out infinite; }
+  @keyframes ici { 50% { box-shadow: 0 0 0 11px rgba(255, 226, 130, 0.45); } }
+  .bossmark { position: absolute; right: -15px; top: -9px; width: 32px; height: 32px; }
+  .bossmark :global(.icon) { width: 100%; height: 100%; margin: 0; filter: drop-shadow(0 2px 3px rgba(48, 26, 8, 0.6)); }
+  .stars { position: absolute; left: 50%; bottom: -19px; transform: translateX(-50%); display: flex; }
+  .stars :global(.icon) { width: 25px; height: 25px; margin: 0 -2px; filter: drop-shadow(0 2px 2px rgba(48, 26, 8, 0.6)); }
+  .stars :global(.icon:nth-child(2)) { transform: translateY(4px); }
+  /* votre personnage marque le chapitre choisi */
+  .pion { position: absolute; left: 50%; bottom: calc(100% + 10px); width: 62px; height: 62px; margin-left: -31px; border-radius: 50% 50% 50% 6px; rotate: -45deg; background: linear-gradient(45deg, #d98a1a, #ffe58a); box-shadow: 0 5px 12px rgba(48, 26, 8, 0.6); animation: pion 1.8s ease-in-out infinite; }
+  .pion img { position: absolute; inset: 5px; width: 52px; height: 52px; rotate: 45deg; border-radius: 50%; background: var(--page); }
+  @keyframes pion { 50% { translate: 0 -7px; } }
+
+  .barre { position: absolute; top: calc(14px + var(--sat)); left: calc(14px + var(--sal)); display: flex; align-items: center; gap: 12px; }
+  .barre .bourse { height: 44px; }
+  .at { display: flex; align-items: center; gap: 5px; height: 44px; padding: 0 16px 0 5px; cursor: pointer; font-weight: 900; }
+  .at:hover { filter: brightness(1.06); }
+  .at :global(.icon) { width: 40px; height: 40px; margin: 0; }
+  .at em { min-width: 23px; height: 23px; margin-left: 3px; padding: 0 6px; display: grid; place-items: center; border-radius: 99px; background: var(--toon-red); box-shadow: 0 0 0 1.5px #ffe9b0; font-style: normal; font-size: 12.5px; line-height: 1; }
+
+  .cote { position: absolute; top: calc(18px + var(--sat)); right: calc(18px + var(--sar)); bottom: calc(18px + var(--sab)); width: calc(var(--cote) - 24px); max-height: none; animation: arrive 0.3s cubic-bezier(0.2, 1.1, 0.4, 1); }
+  @keyframes arrive { from { transform: translateX(50px); opacity: 0; } }
+  .cote .tete { padding: 0 4px 16px; }
+  .tt span { display: block; margin-bottom: 4px; color: var(--muted); font-weight: 800; font-size: 0.92em; }
+  .tete .tt h2 { font-size: 1.85em; line-height: 1.05; }
+  .cote .corps { gap: 16px; padding: 14px 4px; }
+  .facts { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-weight: 900; }
+  .facts span { display: inline-flex; align-items: center; gap: 4px; }
+  .facts :global(.icon) { width: 32px; height: 32px; margin: 0; }
+  .foes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 11px 4px; }
+  .foes li { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; min-width: 0; }
+  .fp { position: relative; width: 54px; height: 54px; border-radius: 50%; background: var(--page); box-shadow: 0 0 0 2px #7a4c22, 0 0 0 3.5px #d9b273, 0 3px 5px rgba(48, 26, 8, 0.35); }
+  .fp img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+  .boss .fp { background: radial-gradient(circle at 50% 28%, #f2c9a0, #b8402c 72%, #7c2018); box-shadow: 0 0 0 2.5px #ff7a5a, 0 3px 7px rgba(120, 10, 40, 0.5); }
+  .tb { position: absolute; right: -5px; bottom: -4px; width: 21px; height: 21px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-hi); box-shadow: 0 0 0 1.5px var(--line); }
+  .tb :global(.icon) { width: 13px; height: 13px; margin: 0; }
+  .fn { font-size: 0.8em; font-weight: 800; line-height: 1.12; }
   .boss .fn { color: var(--bad); }
-  .legend { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--font-story); font-style: italic; font-size: 14px; color: var(--muted); }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .legend i { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: #f6ecd2; }
-  .legend :global(.icon) { width: 11px; height: 11px; margin: 0; vertical-align: 0; }
-  /* difficulté : trois touches de même hauteur, cadenas sur la ligne */
-  .diff { flex-wrap: nowrap; }
-  .diff { gap: 6px; }
-  .diff > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 7px 4px; font-size: 0.86em; }
-  .diff :global(.icon) { width: 14px; height: 14px; margin: 0; vertical-align: 0; flex: none; }
-  .hint { margin: 0; font-size: 0.9em; color: var(--muted); font-weight: 700; }
-  .cta { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(45, 36, 22, 0.25); }
-  .cta .btn { width: 100%; }
-  .sub { display: flex; gap: 8px; }
-  .sub .btn { flex: 1; padding: 7px 10px; }
-  @media (max-width: 860px) {
-    .wrap { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 45vh) 1fr; }
-    .map { margin: 10px 10px 0; }
-    .side { margin: 10px; }
-    .rose { width: 48px; height: 48px; right: 14px; bottom: 12px; }
+  .legend { margin: 11px 0 0; display: flex; flex-wrap: wrap; gap: 3px 13px; color: var(--muted); font-size: 0.86em; font-weight: 700; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .legend :global(.icon) { width: 14px; height: 14px; margin: 0; }
+  .diff :global(.icon) { width: 13px; height: 13px; margin-right: 4px; }
+  .hint { margin: 7px 4px 0; color: var(--muted); font-size: 0.88em; font-weight: 700; }
+  .cote .pied .btn.big { flex: 1 1 100%; }
+  .cote .pied .btn:not(.big) { flex: 1; white-space: nowrap; }
+
+  /* portrait : la carte en haut (elle se fait glisser), le chapitre dessous */
+  @media (max-width: 760px) and (orientation: portrait) {
+    .wrap { --cote: 0px; }
+    .vue { bottom: auto; height: 42%; }
+    .cote { top: calc(42% - 14px); left: 6px; right: 6px; bottom: calc(6px + var(--sab)); width: auto; animation: none; }
+    .cote .corps { padding: 12px 2px; gap: 13px; }
+    .cote .tete { padding: 0 2px 13px; }
+    .tete .tt h2 { font-size: 1.5em; }
+    .cote .pied { padding: 11px 0 0; flex-wrap: nowrap; }
+    .cote .pied .btn.big { flex: 1.6; }
+    .cote .pied .btn:nth-child(3) { display: none; }
+    .barre { gap: 9px; top: calc(10px + var(--sat)); left: 10px; }
+    .node { scale: 0.84; }
   }
-  /* téléphone en paysage : carte à gauche, page à droite */
   @media (max-height: 520px) and (orientation: landscape) {
-    .wrap { grid-template-columns: 1fr minmax(280px, 40vw); grid-template-rows: 1fr; }
-    .map { margin: 8px 0 8px calc(8px + var(--sal)); }
-    .side { margin: 8px calc(8px + var(--sar)) 8px 8px; padding: 14px 14px 12px; gap: 8px; }
-    .info { gap: 10px; }
-    h2 { font-size: 1.7em; }
-    .top { left: 14px; top: 14px; }
+    .wrap { --cote: 336px; }
+    .cote { top: 9px; bottom: 9px; right: calc(9px + var(--sar)); }
+    .cote .tete { min-height: 0; padding: 0 2px 12px; }
+    .tete .tt h2 { font-size: 1.3em; }
+    .tt span { font-size: 0.8em; margin: 0; }
+    .cote .corps { padding: 9px 2px; gap: 10px; }
+    .cote .pied { padding: 9px 0 0; flex-wrap: nowrap; }
+    .cote .pied .btn.big { flex: 1.5; font-size: 1.25em; padding: 7px 14px 9px; }
+    .cote .pied .btn:nth-child(3) { display: none; }
+    .node { scale: 0.8; }
   }
 </style>

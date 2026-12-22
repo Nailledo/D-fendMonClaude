@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { Biome } from '@dfend/shared';
 import { PORTCULLIS_LIFT, castleGeometry } from '../art/castle';
-import { K, model } from '../art/models';
+import { K, castleKey, model } from '../art/models';
 import { settings } from '../settings';
 import type { Fx } from './Fx';
 import { InstPool } from './InstPool';
@@ -36,12 +36,13 @@ export class Castle {
    * (x, z) : centre de la porte ; (dx, dz) : direction du chemin qui entre dans le château.
    * `low` : sortie vers la caméra, château bas (voir castleGeometry).
    */
-  constructor(parent: THREE.Object3D, biome: Biome, readonly x: number, readonly z: number, readonly dx: number, readonly dz: number, low = false) {
+  constructor(parent: THREE.Object3D, biome: Biome, readonly x: number, readonly z: number, readonly dx: number, readonly dz: number, low = false, pres = false) {
     const g = castleGeometry(biome, low);
     // château sculpté s'il existe pour ce biome : mêmes repères, toits un peu plus bas que ceux de l'art en code
-    const body = model(K.castle(biome, low))?.geo;
+    const body = model(castleKey(biome, low, pres))?.geo;
     this.team = body ? 0x2f6fe4 : 0x1e3a8a;
     this.body = new InstPool(body ?? g.body, 1, parent, settings.shadows);
+    this.body.lodMax = 0; this.body.setLod(0);
     this.gate = new InstPool((body && model(K.portcullis)?.geo) ?? g.portcullis, 1, parent, settings.shadows);
     this.flagPool = new InstPool((body && model(K.flag)?.geo) ?? g.flag, g.flags.length, parent, false);
     this.flags = body ? g.flags.map(([x, y, z, k]) => [x, y - 0.43, z, k]) : g.flags;

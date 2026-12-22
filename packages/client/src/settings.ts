@@ -8,6 +8,8 @@ export interface Settings {
   fpsCap: number; // 0 = illimité
   shadows: boolean;
   antialias: boolean;
+  /** image finale : halo, étalonnage des couleurs, faisceaux et poussières */
+  lights: boolean;
   decorDensity: number;
   volMaster: number;
   volMusic: number;
@@ -39,11 +41,11 @@ export function tuning() {
   return QUALITY_TUNING[settings.quality] ?? QUALITY_TUNING.moyen;
 }
 
-export const QUALITY_PRESETS: Record<Quality, Pick<Settings, 'resScale' | 'shadows' | 'antialias' | 'decorDensity'>> = {
-  bas: { resScale: 0.75, shadows: false, antialias: false, decorDensity: 0.45 },
-  moyen: { resScale: 1, shadows: true, antialias: false, decorDensity: 0.8 },
-  haut: { resScale: 1, shadows: true, antialias: true, decorDensity: 1 },
-  ultra: { resScale: 1.5, shadows: true, antialias: true, decorDensity: 1.3 },
+export const QUALITY_PRESETS: Record<Quality, Pick<Settings, 'resScale' | 'shadows' | 'antialias' | 'lights' | 'decorDensity'>> = {
+  bas: { resScale: 0.75, shadows: false, antialias: false, lights: false, decorDensity: 0.45 },
+  moyen: { resScale: 1, shadows: true, antialias: false, lights: true, decorDensity: 0.8 },
+  haut: { resScale: 1, shadows: true, antialias: true, lights: true, decorDensity: 1 },
+  ultra: { resScale: 1.5, shadows: true, antialias: true, lights: true, decorDensity: 1.3 },
 };
 
 const DEFAULTS: Settings = {

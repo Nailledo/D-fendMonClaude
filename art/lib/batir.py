@@ -94,6 +94,27 @@ def toit(r, y0, h, n=12, rangs=4, c0=VERT_TOIT, c1=VERT_TOIT_CLAIR, e=0.030, cou
     return v
 
 
+def toit_jupes(r, y0, h, rangs=3, c0=VERT_TOIT, c1=VERT_TOIT_CLAIR, e=0.09, n=9):
+    """toit conique des versions allégées : un seul volume plein, à jupes arrondies ; les tuiles sont une ondulation et de la peinture"""
+    a, b = lin(c0), lin(c1); R = lambda t: r * (1 - t) ** 1.12; pts = [(0.0, y0)]
+    for i in range(rangs):
+        t0, t1 = i / rangs, (i + 1) / rangs
+        pts += [(R(t0) + e * 0.6, y0 + t0 * h), (R(t0) + e * 0.55, y0 + t0 * h + e * 0.9), (max(R(t1) - e * 0.25, 0.02), y0 + t1 * h + e * 0.2)]
+    v = lathe(pts + [(0.0, y0 + h + e * 0.3)], 0.03, c0)
+
+    def rang(P): return np.clip((P[:, 1] - y0) / h, 0, 0.999) * rangs
+
+    def f(P):
+        q = rang(P); th = np.arctan2(P[:, 0], P[:, 2]) + np.floor(q) * np.pi / n
+        return v.f(P) - 0.030 * np.abs(np.cos(th * n / 2)) * smooth(1.0, 0.3, q % 1)
+
+    def c(P):
+        q = rang(P); th = np.arctan2(P[:, 0], P[:, 2]) + np.floor(q) * np.pi / n
+        k = mix(a[None], b[None], np.clip(0.25 + 0.55 * (P[:, 1] - y0) / h + 0.30 * smooth(0.55, 0.05, q % 1), 0, 1))
+        return k * (1 - 0.35 * smooth(0.45, 0.10, np.abs(np.cos(th * n / 2))) * smooth(1.0, 0.2, q % 1) - 0.30 * smooth(0.80, 1.0, q % 1))[:, None]
+    return S(f, c)
+
+
 def toit_long(hx, hz, y0, h, n=8, rangs=4, c0=BLEU_NUIT, c1=BLEU_CLAIR, creux=0.10, e=0.034):
     """toit à deux pans, faîtage ensellé le long de x ; tuiles arrondies"""
     a, b = lin(c0), lin(c1)

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ui } from '../state.svelte';
+  import { imageUrl } from './images';
 
   const TIPS = [
     'Cliquez sur un emplacement vide pour construire une tour.',
@@ -38,29 +39,28 @@
 {#if visible}
   <div class="loading" class:fading role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ui.loading.progress * 100)} aria-label="Chargement">
     <div class="center">
-      <div class="logo">D-Fend</div>
-      {#if ui.loading.title}<div class="map">{ui.loading.title}</div>{:else}<div class="sub">La Quête de Samuel</div>{/if}
+      <img class="logo" src={imageUrl('titre')} alt="D-Fend : La Quête de Samuel" width="1160" height="540" />
+      {#if ui.loading.title}<div class="map">{ui.loading.title}</div>{/if}
       <div class="bar"><div class="fill" style:width="{Math.round(ui.loading.progress * 100)}%"></div></div>
-      <div class="label">{ui.loading.label}<span class="pct">{Math.round(ui.loading.progress * 100)} %</span></div>
+      <div class="label">{ui.loading.label}</div>
     </div>
-    <p class="tip"><b>Astuce</b> {tip}</p>
+    <p class="tip">{tip}</p>
   </div>
 {/if}
 
 <style>
-  .loading { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(24px + var(--sat)) 16px calc(24px + var(--sab));
-    background: radial-gradient(ellipse at 50% 120%, #7cc242 0 28%, transparent 28.2%), radial-gradient(ellipse at 50% 30%, #bfe5f7 0%, #8fd0f0 55%, #6fb6de 100%); transition: opacity 0.35s ease; }
+  /* le royaume vu du ciel, dans la brume, pendant que tout se prépare */
+  .loading { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(24px + var(--sat)) 16px calc(24px + var(--sab)); background: #c9a468; transition: opacity 0.35s ease; overflow: hidden; }
+  .loading::before { content: ''; position: absolute; inset: -30px; background: url('/ui/royaume.webp') center / cover; filter: blur(5px) sepia(0.75) saturate(1.15) brightness(0.95); animation: survol 30s ease-in-out infinite alternate; }
+  .loading::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, rgba(255, 238, 196, 0.30), rgba(74, 40, 12, 0.72)); }
+  @keyframes survol { from { transform: scale(1.02) translateX(-1%); } to { transform: scale(1.14) translateX(2%); } }
+  .loading > * { z-index: 1; }
   .fading { opacity: 0; pointer-events: none; }
-  .center { width: min(460px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  .logo { font-family: var(--font-logo); font-size: clamp(70px, 15vw, 124px); line-height: 0.95; text-transform: uppercase; color: var(--gold-fill); transform: rotate(-3deg);
-    -webkit-text-stroke: 11px var(--ink); paint-order: stroke fill; text-shadow: 0 8px 0 var(--ink), 0 14px 0 var(--hue-shadow); }
-  .sub, .map { font-family: var(--font-display); color: #fff; font-size: clamp(16px, 2.6vw, 22px); text-align: center; padding: 3px 16px 5px; background: var(--toon-blue); border: var(--bw) solid var(--ink); border-radius: 12px; box-shadow: 0 4px 0 var(--ink);
-    -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
-  .bar { width: 100%; height: 26px; margin-top: 22px; background: #5a3f33; border: var(--bw) solid var(--ink); border-radius: 999px; box-shadow: 0 4px 0 var(--ink); overflow: hidden; }
-  .fill { height: 100%; background: var(--toon-gold); border-right: var(--bw) solid var(--ink); border-radius: 999px; transition: width 0.25s ease; }
-  .label { width: 100%; display: flex; justify-content: space-between; gap: 12px; font-family: var(--font-display); color: #fff; font-size: 16px; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
-  .pct { font-variant-numeric: tabular-nums; }
-  .tip { position: absolute; bottom: calc(26px + var(--sab)); left: 16px; right: 16px; margin: 0 auto; max-width: 560px; text-align: center; color: var(--ink); font-size: 14.5px; font-weight: 800; line-height: 1.4;
-    background: var(--panel); border: var(--bw) solid var(--ink); border-radius: var(--r); box-shadow: var(--shadow-sm); padding: 8px 14px; }
-  .tip b { display: inline-block; margin-right: 8px; padding: 0 8px; background: var(--toon-gold); border: 2px solid var(--ink); border-radius: 99px; }
+  .center { width: min(480px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .logo { width: min(100%, 62vh); height: auto; filter: drop-shadow(0 12px 16px rgba(48, 26, 8, 0.6)); }
+  .map { font-family: var(--font-display); color: #ffe9b0; font-size: clamp(20px, 3vw, 28px); text-align: center; text-shadow: 0 2px 4px #2c1503; }
+  .bar { width: min(400px, 90%); height: 20px; margin-top: 16px; padding: 3px; background: rgba(60, 32, 10, 0.88); border-radius: 999px; box-shadow: 0 0 0 2px #d9b273, 0 0 0 4px #6d4524, 0 8px 18px rgba(48, 26, 8, 0.5); }
+  .fill { min-width: 14px; height: 100%; background: var(--toon-gold); border-radius: 999px; box-shadow: 0 0 12px rgba(255, 200, 70, 0.7); transition: width 0.25s ease; }
+  .label { color: #fff; font-weight: 800; text-shadow: 0 1px 3px #2c1503; }
+  .tip { position: absolute; bottom: calc(26px + var(--sab)); left: 16px; right: 16px; margin: 0 auto; max-width: 560px; text-align: center; color: #fff6e0; font-size: 15px; font-weight: 700; line-height: 1.45; text-shadow: 0 1px 4px #2c1503; }
 </style>

@@ -11,6 +11,8 @@ export interface BiomeTheme {
   sun: number;
   sunIntensity: number;
   liquid: 'eau' | 'lave' | 'vase';
+  /** image finale : teintes des ombres et des clairs, halo, saturation, vignettage, débord du soleil */
+  grade: { shadow: [number, number, number]; light: [number, number, number]; sunCol: [number, number, number]; halo: number; sat: number; vig: number; sun: number };
   fogNear: number;
   fogFar: number;
 }
@@ -18,15 +20,15 @@ export interface BiomeTheme {
 export const THEMES: Record<Biome, BiomeTheme> = {
   vallee: {
     hill: 0x5f9a45,
-    fog: 0xbfe3ee, sky: 0x9fd3ea, hemiSky: 0xdff3ff, hemiGround: 0x6b8c4a, sun: 0xfff1d6, sunIntensity: 2.4, liquid: 'eau', fogNear: 55, fogFar: 120,
+    fog: 0xbfe3ee, sky: 0x9fd3ea, hemiSky: 0xdff3ff, hemiGround: 0x6b8c4a, sun: 0xfff1d6, sunIntensity: 2.4, liquid: 'eau', grade: { shadow: [0.94, 0.95, 1.07], light: [1.035, 1.012, 0.955], sunCol: [1.0, 0.86, 0.52], halo: 0.85, sat: 1.07, vig: 0.2, sun: 0.2 }, fogNear: 55, fogFar: 120,
   },
   marais: {
     hill: 0x435a38,
-    fog: 0x8fa294, sky: 0x7d9488, hemiSky: 0xc8dccc, hemiGround: 0x3c4a32, sun: 0xe6f0d6, sunIntensity: 1.7, liquid: 'vase', fogNear: 40, fogFar: 100,
+    fog: 0x8fa294, sky: 0x7d9488, hemiSky: 0xc8dccc, hemiGround: 0x3c4a32, sun: 0xe6f0d6, sunIntensity: 1.7, liquid: 'vase', grade: { shadow: [0.90, 0.99, 1.05], light: [1.02, 1.03, 0.93], sunCol: [0.80, 0.92, 0.55], halo: 1.05, sat: 1.05, vig: 0.28, sun: 0.13 }, fogNear: 40, fogFar: 100,
   },
   cendre: {
     hill: 0x2f2826,
-    fog: 0x6a3f36, sky: 0x4a2a28, hemiSky: 0xffc4a0, hemiGround: 0x3a2020, sun: 0xffb27a, sunIntensity: 2.0, liquid: 'lave', fogNear: 45, fogFar: 110,
+    fog: 0x6a3f36, sky: 0x4a2a28, hemiSky: 0xffc4a0, hemiGround: 0x3a2020, sun: 0xffb27a, sunIntensity: 2.0, liquid: 'lave', grade: { shadow: [1.0, 0.92, 1.06], light: [1.05, 0.99, 0.93], sunCol: [1.0, 0.45, 0.18], halo: 1.15, sat: 1.08, vig: 0.3, sun: 0.17 }, fogNear: 45, fogFar: 110,
   },
 };
 

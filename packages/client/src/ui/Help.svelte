@@ -1,11 +1,10 @@
 <script lang="ts">
+  import Fenetre from './Fenetre.svelte';
   import { keyLabel, keys } from '../settings';
   import { ui } from '../state.svelte';
 </script>
 
-<div class="overlay-bg">
-  <div class="panel box scroll">
-    <div class="head"><h2>Comment jouer</h2><button class="btn small" onclick={() => (ui.overlay = null)}>Fermer</button></div>
+<Fenetre titre="Comment jouer" icone="livre" largeur="740px">
     <h3>Le principe</h3>
     <p>Empêchez les ennemis d’atteindre la porte au bout du chemin. Chaque ennemi qui passe vous coûte des vies, et la partie est perdue à zéro.</p>
     <h3>Construire</h3>
@@ -13,7 +12,7 @@
       <li>Cliquez (ou touchez) un <b>emplacement de pierre</b> : un menu circulaire propose six bâtiments. Au tactile, un premier appui sur une tour montre sa portée et son prix, un second la construit.</li>
       <li><b>Archers</b> : rapides, touchent les volants. <b>Caserne</b> : des soldats bloquent les ennemis au sol. <b>Mages</b> : ignorent l’armure. <b>Artillerie</b> : dégâts de zone.</li>
       <li><b>Mine</b> : ne tire pas, mais rapporte de l’or au début de chaque vague ; sa spécialisation Ferme royale soigne la porte ou enrichit vos alliés. <b>Campement</b> : augmente la portée et la cadence des tours voisines ; la Tour de guet repère aussi les camouflés. Investir tôt rapporte, mais laisse le chemin moins défendu.</li>
-      <li><b>Priorité de ciblage</b> : chaque tour qui tire vise par défaut l’ennemi le plus avancé (« Premier »). Le bouton cible du menu circulaire, ou <span class="kbd">{keyLabel(keys.prio)}</span>, la fait passer à « Dernier », « Plus fort » ou « Plus proche ».</li>
+      <li><b>Priorité de ciblage</b> : chaque tour qui tire vise par défaut l’ennemi le plus avancé (« Premier »). Le bouton cible du menu circulaire, ou <span class="kbd">{keyLabel(keys.prio)}</span>, la fait passer à « Dernier », « Plus fort » ou « Plus proche ».</li>
       <li>Cliquez sur une tour pour l’améliorer (3 niveaux), puis choisir l’une des deux <b>spécialisations</b> et acheter ses compétences.</li>
       <li>La revente rend 60 % de l’investissement, ou 100 % pendant 3 secondes après un achat.</li>
     </ul>
@@ -51,13 +50,9 @@
     <h3>Caméra</h3>
     <p>Molette pour zoomer vers le curseur, glisser (clic gauche, droit ou molette) pour déplacer, flèches du clavier.</p>
     <p>Au tactile : glissez un doigt pour déplacer la carte, pincez à deux doigts pour zoomer, touchez deux fois le terrain pour zoomer ou revenir à la vue d’ensemble. En portrait, la carte pivote pour occuper toute la hauteur.</p>
-  </div>
-</div>
+</Fenetre>
 
 <style>
-  .box { width: min(700px, 100%); max-height: 88vh; }
-  .head { display: flex; justify-content: space-between; align-items: center; }
-  h2 { margin: 0; font-size: 2em; }
   h3 { margin: 18px 0 4px; font-size: 1.4em; color: var(--gold); }
   p, ul { margin: 6px 0; line-height: 1.5; max-width: 66ch; }
   ul { padding-left: 20px; }

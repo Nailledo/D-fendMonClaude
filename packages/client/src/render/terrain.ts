@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { Biome } from '@dfend/shared';
-import { uniforms } from './materials';
+import { TORCH_R, type Biome } from '@dfend/shared';
+import { CLOUD_GLSL, CLOUD_TINT, LAMPS, uniforms } from './materials';
 
 /**
  * Le sol : une herbe épaisse et bombée, un chemin creusé dedans avec un bord arrondi, des mares au fond d'une petite plage.
@@ -340,7 +340,7 @@ export function terrainMaterial(fog: number, biome: Biome, ground: Ground): THRE
   const L = LOOKS[biome];
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uTime: uniforms.uTime, uMask: { value: ground.mask }, uBounds: { value: new THREE.Vector4(...ground.bounds) },
+      uTime: uniforms.uTime, uAmb: uniforms.uAmb, uLamps: uniforms.uLamps, uMask: { value: ground.mask }, uBounds: { value: new THREE.Vector4(...ground.bounds) },
       uTexel: { value: new THREE.Vector2(1 / ground.nx, 1 / ground.nz) },
       uG0: c(L.grass[0]), uG1: c(L.grass[1]), uG2: c(L.grass[2]), uG3: c(L.grass[3]),
       uD0: c(L.dirt[0]), uD1: c(L.dirt[1]), uD2: c(L.dirt[2]), uStone: c(L.stone), uSand: c(L.sand),
@@ -350,6 +350,7 @@ export function terrainMaterial(fog: number, biome: Biome, ground: Ground): THRE
     shader.vertexShader = 'varying vec3 vWorldP;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = `varying vec3 vWorldP;
 uniform float uTime; uniform sampler2D uMask; uniform vec4 uBounds; uniform vec2 uTexel;
+uniform vec4 uAmb; uniform vec4 uLamps[${LAMPS}]; ${CLOUD_GLSL}
 uniform vec3 uG0, uG1, uG2, uG3, uD0, uD1, uD2, uStone, uSand, uR0, uR1, uF0, uF1, uF2, uEdge;
 ${NOISE}
 vec4 gField(vec2 wp) { return texture2D(uMask, ((wp - uBounds.xy) / uBounds.zw * (1.0 - uTexel)) + 0.5 * uTexel); }
@@ -460,7 +461,21 @@ vec2 gTuft(vec2 p, float density) {
   vec3 col = mix(dirt, grass, onGrass);
   BIOME_PAINT
   // grands nuages qui glissent au-dessus de la carte
-  col *= 1.0 - 0.13 * smoothstep(0.52, 0.72, tBlob(wp * 0.055 + vec2(uTime * 0.012, uTime * 0.007)));
+  col *= mix(vec3(1.0), ${CLOUD_TINT}, cloudShade(wp + (tNoise(wp * 0.6) - 0.5) * 1.6, uTime) * uAmb.x);
+  // torches, la nuit : lumière chaude au pied, contour net là où s'arrête la zone éclairée (portée des archers)
+  if (uAmb.z > 0.01) {
+    float lamp = 0.0, near = 99.0;
+    for (int i = 0; i < ${LAMPS}; i++) {
+      if (uLamps[i].w <= 0.0) continue;
+      float ld = distance(wp, uLamps[i].xy);
+      lamp += pow(max(0.0, 1.0 - ld / ${TORCH_R.toFixed(2)}), 1.5);
+      near = min(near, ld);
+    }
+    float inside = 1.0 - smoothstep(${(TORCH_R - 0.06).toFixed(2)}, ${TORCH_R.toFixed(2)}, near), brim = inside * smoothstep(${(TORCH_R - 0.22).toFixed(2)}, ${(TORCH_R - 0.08).toFixed(2)}, near);
+    lamp = 1.0 - exp(-lamp * 1.5);
+    // la flamme dore l'herbe : une part de la teinte du sol s'efface
+    emit += mix(col, vec3(dot(col, vec3(0.34, 0.48, 0.18))) * vec3(1.25, 0.95, 0.62), 0.6) * (vec3(2.45, 1.25, 0.46) * lamp + vec3(0.26, 0.15, 0.06) * inside + vec3(0.42, 0.26, 0.10) * brim) * uAmb.z;
+  }
   // les bords de la carte se fondent dans la brume
   vec2 e2 = abs(wp) / vec2(56.0, 42.0);
   col = mix(col, uEdge, smoothstep(0.62, 1.0, max(e2.x, e2.y)) * 0.55);
@@ -509,12 +524,13 @@ export function liquidMaterial(kind: 'eau' | 'lave' | 'vase', ground: Ground): T
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uTime: uniforms.uTime, uMask: { value: ground.mask }, uBounds: { value: new THREE.Vector4(...ground.bounds) },
+      uTime: uniforms.uTime, uAmb: uniforms.uAmb, uMask: { value: ground.mask }, uBounds: { value: new THREE.Vector4(...ground.bounds) },
       uTexel: { value: new THREE.Vector2(1 / ground.nx, 1 / ground.nz) },
     });
     shader.vertexShader = 'varying vec2 vP;\nvarying vec3 vL;\nattribute float aR;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (modelMatrix * vec4(transformed, 1.0)).xz;\nvL = vec3(position.xz, aR);');
     shader.fragmentShader = `varying vec2 vP;
 varying vec3 vL;
+uniform vec4 uAmb; ${CLOUD_GLSL}
 uniform float uTime; uniform sampler2D uMask; uniform vec4 uBounds; uniform vec2 uTexel;
 ${NOISE}
 ` + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
@@ -531,7 +547,7 @@ ${NOISE}
   vec2 bump = vec2(tNoise(p * 1.3 + vec2(t * 0.35, 3.0)) - 0.5, tNoise(p * 1.3 + vec2(7.0, -t * 0.31)) - 0.5) * 0.28;
   float shine = 0.0;
   ${LIQUID[kind]}
-  diffuseColor.rgb *= col;
+  diffuseColor.rgb *= col * mix(vec3(1.0), ${CLOUD_TINT}, cloudShade(p, t) * uAmb.x * ${kind === 'lave' ? '0.0' : '1.0'});
 `).replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(normalize(vec3(bump.x, 1.0, bump.y)), 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += emit;')
       .replace('#include <opaque_fragment>', /* glsl */ `

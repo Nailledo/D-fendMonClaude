@@ -58,9 +58,9 @@
             {#if ui.portraits[p.hero]}<img src={ui.portraits[p.hero]} alt="" />{/if}
             <div class="grow">
               <b>{p.name}</b>
-              <div class="small">{HEROES[p.hero].title} · {CLASSES[p.cls ?? -1]?.name ?? 'Aventurier'}{#if !p.connected} · <i>déconnecté</i>{/if}</div>
+              <div class="small">{HEROES[p.hero].title}, {CLASSES[p.cls ?? -1]?.name ?? 'Aventurier'}{#if !p.connected}, <i>déconnecté</i>{/if}</div>
             </div>
-            <span class="sps" title="{SPELLS[p.spells[0]].name} · {SPELLS[p.spells[1]].name}">{#each p.spells as sp}<Ico k={spellKey(sp)} fb={spellFb(sp)} />{/each}</span>
+            <span class="sps" title="{SPELLS[p.spells[0]].name}, {SPELLS[p.spells[1]].name}">{#each p.spells as sp}<Ico k={spellKey(sp)} fb={spellFb(sp)} />{/each}</span>
             <span class="rdy" class:ok={p.ready || p.host}>{p.host ? 'Hôte' : p.ready ? 'Prêt' : 'Pas prêt'}</span>
           </div>
         {/each}
@@ -115,20 +115,20 @@
 {/if}
 
 <style>
-  .wrap { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 580px) minmax(0, 420px); justify-content: center; align-content: start; gap: 16px; padding: 24px 16px; overflow: auto; background: rgba(43, 26, 18, 0.45); }
+  .wrap { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 580px) minmax(0, 420px); justify-content: center; align-content: start; gap: 16px; padding: 24px 16px; overflow: auto; background: radial-gradient(ellipse at 50% 40%, rgba(48, 26, 8, 0.45), rgba(48, 26, 8, 0.78)); }
   .main { display: flex; flex-direction: column; gap: 12px; padding: 22px; }
   .side { display: flex; flex-direction: column; gap: 12px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   h2 { margin: 0; font-size: 2.2em; }
   h3 { margin: 6px 0 0; font-size: 1.35em; }
-  .code { cursor: pointer; font-family: var(--font-ui); font-weight: 700; font-size: 1.6em; letter-spacing: 0.22em; padding: 6px 12px 6px 16px; border: 3px dashed var(--ink); border-radius: var(--r-sm); background: var(--panel-hi); color: var(--gold); font-variant-numeric: tabular-nums; }
+  .code { cursor: pointer; font-family: var(--font-ui); font-weight: 700; font-size: 1.6em; letter-spacing: 0.22em; padding: 6px 12px 6px 16px; border: 1.5px dashed var(--line); border-radius: var(--r-sm); background: var(--panel-hi); color: var(--gold); font-variant-numeric: tabular-nums; }
   .code:hover { background: var(--raised); }
   .muted { color: var(--muted); margin: 0; font-size: 0.9em; }
   .players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .pl { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--toon-cream); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: inset 8px 0 0 var(--c), 0 3px 0 var(--ink); min-width: 0; }
-  .pl img { width: 46px; height: 46px; background: #a9d3f2; border: 2px solid var(--ink); border-radius: 50%; flex: none; }
+  .pl { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--toon-cream); border: 1.5px solid var(--line); border-radius: var(--r-sm); box-shadow: inset 5px 0 0 var(--c), 0 2px 5px rgba(48, 26, 8, 0.2); min-width: 0; }
+  .pl img { width: 46px; height: 46px; background: var(--page); box-shadow: 0 0 0 2px #e3ac48; border-radius: 50%; flex: none; }
   .pl b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-  .pl.empty { justify-content: center; color: var(--faint); box-shadow: none; background: transparent; outline: 1px dashed rgba(43, 26, 18, 0.2); outline-offset: -1px; min-height: 62px; }
+  .pl.empty { justify-content: center; color: var(--faint); box-shadow: none; background: transparent; outline: 1px dashed rgba(48, 26, 8, 0.2); outline-offset: -1px; min-height: 62px; }
   .small { font-size: 0.82em; color: var(--muted); }
   .rdy { font-weight: 700; font-size: 0.82em; color: var(--faint); white-space: nowrap; }
   .rdy.ok { color: var(--good); }

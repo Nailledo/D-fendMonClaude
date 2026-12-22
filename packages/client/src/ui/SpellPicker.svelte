@@ -50,8 +50,8 @@
 <style>
   .sp { display: flex; flex-direction: column; gap: 10px; }
   .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .slot { cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; text-align: left; font: inherit; color: var(--text); background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); }
-  .slot.on { background: var(--gold-fill); transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+  .slot { cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; text-align: left; font: inherit; color: var(--text); background: var(--panel-hi); border: 1.5px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); }
+  .slot.on { background: var(--gold-fill); transform: translateY(2px); box-shadow: 0 1px 2px rgba(48, 26, 8, 0.3); }
   .slot .tx { display: flex; flex-direction: column; min-width: 0; }
   .slot small { font-weight: 800; color: var(--muted); }
   .slot b { font-family: var(--font-display); font-weight: 400; line-height: 1.1; }
@@ -60,7 +60,7 @@
   .ic :global(.icon) { width: 28px; height: 28px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
   .compact .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
-  .card { cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px; text-align: center; font: inherit; color: var(--text); background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); }
+  .card { cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px; text-align: center; font: inherit; color: var(--text); background: var(--panel-hi); border: 1.5px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); }
   .card:hover:not(:disabled) { background: #fff; }
   .card.in { background: var(--gold-fill); }
   .card.locked { opacity: 0.55; cursor: not-allowed; filter: grayscale(0.6); }

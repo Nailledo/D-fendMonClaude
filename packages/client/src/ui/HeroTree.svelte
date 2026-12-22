@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Fenetre from './Fenetre.svelte';
   import { onMount } from 'svelte';
   import {
     AVENTURIER, CLASSES, CORE, CORE_COST, CORE_RANKS, DmgType, HEROES, ROUTE_COUNT, ROUTE_LEN, SKILL_UNLOCK, STAT_LABEL,
@@ -76,9 +77,9 @@
 
   // ------------------------------------------------------------ détail du nœud sélectionné
   const fmt = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',');
-  const skillMeta = (s: ClassSkill, slot: number) => `Emplacement ${slot + 1} · niveau ${SKILL_UNLOCK[slot]} du héros en partie · recharge ${s.cd} s`;
+  const skillMeta = (s: ClassSkill, slot: number) => `Emplacement ${slot + 1}, niveau ${SKILL_UNLOCK[slot]} du héros en partie, recharge ${s.cd} s`;
   const statLine = (c: (typeof CLASSES)[number]) =>
-    `PV ${c.hp} · dégâts ${c.dmg[0]}–${c.dmg[1]} · ${c.range ? `portée ${fmt(c.range)}` : 'mêlée'} · ${c.dmgType === DmgType.Magic ? 'magique' : 'physique'} · armure ${Math.round(c.armor * 100)} %`;
+    `${c.hp} PV, dégâts ${c.dmgType === DmgType.Magic ? 'magiques' : 'physiques'} ${c.dmg[0]} à ${c.dmg[1]}, ${c.range ? `portée ${fmt(c.range)}` : 'au contact'}, armure ${Math.round(c.armor * 100)} %`;
   const info = $derived.by(() => {
     const ci = vc ?? 0;
     const c = CLASSES[ci];
@@ -115,7 +116,7 @@
     else if (!nodeOpen(build, ci, i)) why = `Prérequis : ${nodeReqs(i).map((q) => (q === 0 ? `la classe ${c.name}` : `« ${nodeTitle(TREES[ci][q])} »`)).join(', ')}.`;
     else if (left < n.cost) why = 'Pas assez de points.';
     return {
-      color: hex(c.color), kind: `${c.name} · ${kind}`, name, rank: r, ranks: n.ranks, cost: n.cost, desc, extra,
+      color: hex(c.color), kind: `${c.name}, ${kind.toLowerCase()}`, name, rank: r, ranks: n.ranks, cost: n.cost, desc, extra,
       path: rt ? `Route ${rt.name} : ${rt.desc}` : '', owned: r >= n.ranks, can: canBuyNode(ci, i), why,
     };
   });
@@ -188,17 +189,11 @@
   });
 </script>
 
-<div class="overlay-bg">
-  <div class="panel box">
-    <div class="head">
-      <h2>Arbre du héros</h2>
-      {#if vc !== null && build.cls < 0}<button class="btn small" onclick={() => (browse = null)}>← Classes</button>{/if}
-      <div class="wallet" title="Points de héros disponibles (gagnés au total : {total})">
-        <b>{left}</b><span>point{left > 1 ? 's' : ''} sur {total}</span>
-      </div>
-      <button class="btn small" onclick={() => (ui.overlay = null)}>Fermer</button>
-    </div>
-
+<Fenetre titre="Arbre du héros" icone="" largeur="1280px" haute>
+  {#snippet droite()}
+    {#if vc !== null && build.cls < 0}<button class="btn small" onclick={() => (browse = null)}>Toutes les classes</button>{/if}
+    <span class="bourse pts" title="Points de héros disponibles (gagnés au total : {total})">{left}<small>point{left > 1 ? 's' : ''} sur {total}</small></span>
+  {/snippet}
     {#if vc === null}
       <!-- choix de la classe -->
       <div class="pick scroll">
@@ -215,10 +210,10 @@
               </div>
               <p class="cd">{c.desc}</p>
               <p class="cs">{statLine(c)}</p>
-              <div class="cskill"><span class="ico"><Ico k={skillIcon(c.a).k} fb={skillIcon(c.a).fb} /></span><span><b>{c.a.name}</b> · compétence de classe</span></div>
+              <div class="cskill"><span class="ico"><Ico k={skillIcon(c.a).k} fb={skillIcon(c.a).fb} /></span><span><b>{c.a.name}</b></span></div>
               <ul class="croutes">
                 {#each routeSkills(c) as r}
-                  <li><b>{r.name}</b><span>{r.skill.name} · ultime {r.ult.name}</span></li>
+                  <li><b>{r.name}</b><span>{r.skill.name}, puis {r.ult.name}</span></li>
                 {/each}
               </ul>
             </button>
@@ -234,9 +229,9 @@
         <svg viewBox="-610 -610 1220 1220" style="--z:{zoom}" role="img" aria-label="Arbre de compétences : {c.name}">
           <defs>
             <radialGradient id="ht-bg" cx="0" cy="0" r="640" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#26324a" />
-              <stop offset="0.55" stop-color="#141b2b" />
-              <stop offset="1" stop-color="#0b0f19" />
+              <stop offset="0" stop-color="#f7e8c4" />
+              <stop offset="0.55" stop-color="#ead3a0" />
+              <stop offset="1" stop-color="#cfa96a" />
             </radialGradient>
             <filter id="ht-glow" x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="5" result="b" />
@@ -386,7 +381,7 @@
               {#if info.why}<span class="why">{info.why}</span>{/if}
               {#if info.can || info.why.startsWith('Pas assez')}
                 <button class="btn gold" disabled={!info.can} onclick={buy}>
-                  {sel.t === 'node' && sel.i === 0 ? `Devenir ${c.name.toLowerCase()}` : 'Apprendre'} · {info.cost} pt{info.cost > 1 ? 's' : ''}
+                  {sel.t === 'node' && sel.i === 0 ? `Devenir ${c.name.toLowerCase()}` : 'Apprendre'} pour {info.cost} pt{info.cost > 1 ? 's' : ''}
                 </button>
               {/if}
             {/if}
@@ -398,7 +393,7 @@
             {#if ui.portraits[ui.hero]}<img src={ui.portraits[ui.hero]} alt="" />{/if}
             <div>
               <b>{heroName()}</b>
-              <span>{active ? `${active.name}${route >= 0 ? ` · ${active.routes[route].name}` : ''}` : `${AVENTURIER.name} · ${AVENTURIER.role}`}</span>
+              <span>{active ? `${active.name}${route >= 0 ? `, ${active.routes[route].name}` : ''}` : AVENTURIER.name}</span>
             </div>
             <button class="btn small" onclick={() => (showSkins = !showSkins)}>Apparence</button>
           </div>
@@ -422,89 +417,83 @@
         {#if build.cls >= 0}
           <button class="btn small" class:red={confirmReset} onclick={reset}>{confirmReset ? 'Confirmer ? Tous les points sont rendus' : 'Changer de classe ou de route (gratuit)'}</button>
         {:else}
-          <button class="btn small" onclick={() => (browse = null)}>← Toutes les classes</button>
+          <button class="btn small" onclick={() => (browse = null)}>Toutes les classes</button>
         {/if}
       </aside>
     </div>
     {/if}
-  </div>
-</div>
+</Fenetre>
 
 <style>
-  .box { width: min(1280px, 100%); height: min(94vh, 960px); display: flex; flex-direction: column; gap: 10px; }
-  .head { display: flex; align-items: center; gap: 12px; }
-  h2 { margin: 0; font-size: 2em; flex: 1; }
-  .wallet { display: flex; align-items: baseline; gap: 6px; padding: 4px 14px; background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: 99px; box-shadow: 0 3px 0 var(--ink); }
-  .wallet b { font-family: var(--font-display); font-weight: 400; font-size: 1.5em; line-height: 1; font-variant-numeric: tabular-nums; }
-  .wallet span { font-weight: 800; color: var(--muted); font-size: 0.9em; }
+  .pts { padding: 0 15px; gap: 7px; }
 
   .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; }
-  .view { position: relative; min-height: 0; overflow: auto; container-type: size; border: 2.5px solid var(--ink); border-radius: var(--r-sm); background: #0b0f19; overscroll-behavior: contain; }
+  .view { position: relative; min-height: 0; overflow: auto; container-type: size; border: 0; box-shadow: 0 0 0 1.5px #8a5c2c, inset 0 0 0 4px rgba(255, 246, 214, 0.5); border-radius: 8px; background: #cfa96a; overscroll-behavior: contain; }
   svg { display: block; margin: auto; width: calc(var(--z) * min(100cqw, 100cqh)); height: calc(var(--z) * min(100cqw, 100cqh)); user-select: none; -webkit-user-select: none; }
   .zoom { position: sticky; left: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px; width: max-content; }
   .zoom .btn { min-width: 40px; font-size: 1.2em; }
 
-  .ring { fill: none; stroke: rgba(255, 255, 255, 0.06); stroke-width: 2; stroke-dasharray: 3 9; }
-  .edge { fill: none; stroke: #2b3448; stroke-width: 5; stroke-linecap: round; }
-  .edge.next { stroke: #9b8650; stroke-dasharray: 2 10; stroke-width: 4; }
+  .ring { fill: none; stroke: rgba(110, 66, 24, 0.28); stroke-width: 2; stroke-dasharray: 3 9; }
+  .edge { fill: none; stroke: #b08a55; stroke-width: 5; stroke-linecap: round; }
+  .edge.next { stroke: #8a5c2c; stroke-dasharray: 2 10; stroke-width: 4; }
   .edge.on { stroke: var(--ec); stroke-width: 6; filter: url(#ht-glow); }
   .branch.locked { opacity: 0.38; }
-  .cname { fill: #f3ead6; font-family: var(--font-display); font-size: 26px; text-anchor: middle; paint-order: stroke; stroke: #0b0f19; stroke-width: 5px; pointer-events: none; }
+  .cname { fill: #4a2c15; font-family: var(--font-display); font-size: 26px; text-anchor: middle; paint-order: stroke; stroke: #f1dfb6; stroke-width: 5px; pointer-events: none; }
 
   .node { cursor: pointer; outline: none; }
-  .disc { fill: #121827; stroke: #3a4560; stroke-width: 3; transition: stroke 0.15s; }
-  .inner { fill: none; stroke: #3a4560; stroke-width: 1.5; }
-  .glyph { color: #5d6a86; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-  .open .disc { stroke: #b8973a; }
-  .open .glyph { color: #d8c8a4; }
-  .afford .disc { stroke: #ffd24a; animation: pulse 1.8s ease-in-out infinite; }
+  .disc { fill: #e2c893; stroke: #96703f; stroke-width: 3; transition: stroke 0.15s; }
+  .inner { fill: none; stroke: #96703f; stroke-width: 1.5; }
+  .glyph { color: #8a663a; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .open .disc { fill: #fbf0d5; stroke: #7a4c22; }
+  .open .glyph { color: #5b3817; }
+  .afford .disc { stroke: #d98a12; animation: pulse 1.8s ease-in-out infinite; }
   @keyframes pulse { 50% { stroke-width: 6; } }
-  .owned .disc { fill: var(--cc); stroke: #fff; filter: url(#ht-glow); }
+  .owned .disc { fill: var(--cc); stroke: #4a2c15; filter: url(#ht-glow); }
   .owned .inner { stroke: rgba(255, 255, 255, 0.6); }
   .owned .glyph { color: #fff; }
-  .owned.afford .disc { stroke: #ffd24a; }
-  .shut .disc { stroke: #252d3f; fill: #0e131f; }
-  .shut .glyph { color: #2f374a; }
+  .owned.afford .disc { stroke: #d98a12; }
+  .shut .disc { stroke: #a98a5e; fill: #cdb282; }
+  .shut .glyph { color: #9c7d50; }
   /* image de la compétence : grisée tant qu'elle n'est pas apprise */
-  .pic { pointer-events: none; filter: grayscale(0.85) brightness(0.55); transition: filter 0.15s; }
-  .open .pic { filter: grayscale(0.4) brightness(0.85); }
+  .pic { pointer-events: none; filter: sepia(0.9) saturate(0.5) opacity(0.55); transition: filter 0.15s; }
+  .open .pic { filter: sepia(0.45); }
   .owned .pic { filter: none; }
-  .shut .pic { filter: grayscale(1) brightness(0.35); }
+  .shut .pic { filter: sepia(1) saturate(0.3) opacity(0.35); }
   .ult .disc { stroke-width: 4; }
   .ult.owned .disc { stroke: #ffd24a; }
-  .node:hover .disc, .node:focus-visible .disc { stroke: #fff; }
-  .halo { fill: none; stroke: #fff; stroke-width: 2.5; stroke-dasharray: 6 5; }
-  .pill { fill: #0b0f19; stroke: #3a4560; stroke-width: 1.5; }
+  .node:hover .disc, .node:focus-visible .disc { stroke: #a3231c; }
+  .halo { fill: none; stroke: #a3231c; stroke-width: 2.5; stroke-dasharray: 6 5; }
+  .pill { fill: #4a2c15; stroke: #d9b273; stroke-width: 1.5; }
   .owned .pill { stroke: var(--cc); }
   .rk { fill: #f3ead6; font-size: 14px; font-weight: 900; text-anchor: middle; font-variant-numeric: tabular-nums; pointer-events: none; }
-  .cost { fill: #ffd24a; stroke: #0b0f19; stroke-width: 2.5; }
+  .cost { fill: #ffd24a; stroke: #4a2c15; stroke-width: 2.5; }
   .ct { fill: #1b1b1b; font-size: 15px; font-weight: 900; text-anchor: middle; pointer-events: none; }
   .lock { color: #f3ead6; fill: none; stroke: currentColor; stroke-width: 2.4; pointer-events: none; }
-  .hubring { fill: #1d2639; stroke: #3a4560; stroke-width: 6; }
-  .hub.afford .hubring { stroke: #ffd24a; animation: pulse 1.8s ease-in-out infinite; }
+  .hubring { fill: #e8cf9a; stroke: #7a4c22; stroke-width: 6; }
+  .hub.afford .hubring { stroke: #d98a12; animation: pulse 1.8s ease-in-out infinite; }
   .hub.owned .hubring { stroke: var(--cc); filter: url(#ht-glow); }
   .hub image.ghost { opacity: 0.45; filter: grayscale(0.7); }
   .hubname { stroke: var(--cc); }
   .hn { fill: #f3ead6; font-family: var(--font-display); font-size: 21px; text-anchor: middle; pointer-events: none; }
-  .branch.chosen .cname { fill: #ffd24a; }
+  .branch.chosen .cname { fill: #a3231c; }
 
   /* choix de la classe */
   .pick { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
   .lead { margin: 0; font-weight: 700; line-height: 1.4; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
-  .card { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--panel-hi); border: 2.5px solid var(--ink); border-top: 10px solid var(--cc); border-radius: var(--r-sm); box-shadow: 0 4px 0 var(--ink); transition: transform 0.12s; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 12px; }
+  .card { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--panel-hi); border: 1.5px solid var(--line); border-top: 10px solid var(--cc); border-radius: var(--r-sm); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); transition: transform 0.12s; }
   .card:hover, .card:focus-visible { transform: translateY(-3px); }
   .card:focus-visible { outline: 3px solid var(--cc); outline-offset: 2px; }
   .ch { display: flex; align-items: center; gap: 10px; }
   .ch div { display: flex; flex-direction: column; }
-  .ch b { font-family: var(--font-display); font-weight: 400; font-size: 1.5em; line-height: 1; color: var(--cc); -webkit-text-stroke: 0.5px var(--ink); }
+  .ch b { font-family: var(--font-display); font-weight: 400; font-size: 1.5em; line-height: 1; color: var(--cc); text-shadow: 0 1px 2px rgba(48, 26, 8, 0.45); }
   .ch small { font-weight: 800; color: var(--muted); }
-  .ci { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--cc); border: 2px solid var(--ink); color: #fff; }
+  .ci { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--cc); border: 1.5px solid var(--line); color: #fff; }
   .ci :global(svg) { width: 26px; height: 26px; }
   .cd { margin: 0; font-weight: 700; font-size: 0.9em; color: var(--muted); line-height: 1.3; }
   .cs { margin: 0; font-size: 0.78em; font-weight: 900; }
   .cskill { display: flex; align-items: center; gap: 8px; font-size: 0.86em; font-weight: 700; }
-  .cskill .ico :global(.icon) { width: 32px; height: 32px; margin: 0; border-radius: 50%; background: var(--ink); }
+  .cskill .ico :global(.icon) { width: 32px; height: 32px; margin: 0; border-radius: 50%; background: var(--page); }
   .cskill .ico :global(svg.icon) { padding: 7px; color: #fff; box-sizing: border-box; }
   .croutes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
   .croutes li { display: flex; flex-direction: column; padding: 3px 8px; border-left: 4px solid var(--cc); background: var(--panel); border-radius: 4px; font-size: 0.82em; font-weight: 700; }
@@ -512,8 +501,8 @@
   .croutes span { color: var(--muted); }
 
   .side { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
-  .detail, .me { padding: 10px 12px; background: var(--panel-hi); border: 2.5px solid var(--ink); border-left: 10px solid var(--bc); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); display: flex; flex-direction: column; gap: 4px; }
-  .kind { font-size: 0.78em; font-weight: 900; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .detail, .me { padding: 10px 12px; background: var(--panel-hi); border: 1.5px solid var(--line); border-left: 10px solid var(--bc); border-radius: var(--r-sm); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); display: flex; flex-direction: column; gap: 4px; }
+  .kind { font-size: 0.78em; font-weight: 900; color: var(--muted); }
   .nm { font-family: var(--font-display); font-weight: 400; font-size: 1.45em; line-height: 1.05; }
   .rank { font-weight: 900; font-size: 0.85em; }
   .detail p { margin: 0; font-weight: 700; line-height: 1.35; }
@@ -523,20 +512,19 @@
   .why { font-weight: 800; color: var(--muted); font-size: 0.88em; line-height: 1.3; }
   .ok { font-weight: 900; color: var(--good); }
   .who { display: flex; align-items: center; gap: 10px; }
-  .who img { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--ink); background: linear-gradient(180deg, #78acf7 0 50%, #3f7ee0 50%); }
+  .who img { width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--page); }
   .who div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .who b { font-family: var(--font-display); font-weight: 400; font-size: 1.2em; }
   .who span { font-size: 0.85em; font-weight: 800; color: var(--muted); }
   .sks { display: flex; gap: 10px; margin-top: 4px; }
   .sk { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 60px; }
-  .sk :global(.icon) { width: 44px; height: 44px; margin: 0; border-radius: 50%; background: var(--ink); }
+  .sk :global(.icon) { width: 44px; height: 44px; margin: 0; border-radius: 50%; background: var(--page); }
   .sk :global(svg.icon) { padding: 10px; color: #fff; box-sizing: border-box; }
   .sk small { font-size: 0.72em; font-weight: 900; text-align: center; line-height: 1.1; }
   .sk em { font-style: normal; font-size: 0.66em; font-weight: 800; color: var(--muted); }
   .help { margin: 0; font-size: 0.82em; font-weight: 700; color: var(--muted); line-height: 1.4; }
 
   @media (max-width: 860px) {
-    .box { height: 100%; }
     .main { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 1fr) auto; }
     .side { max-height: 44vh; }
   }

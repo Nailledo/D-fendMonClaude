@@ -1,3 +1,4 @@
+import { IMAGES } from '../ui/images';
 import * as THREE from 'three';
 import { GB } from '../art/builder';
 import { toonGradient } from './materials';
@@ -796,7 +797,8 @@ export function disposeIcons3D() {
 
 /** Génère toutes les icônes par petits lots entre deux images (aucun gel de l'écran titre). */
 export function renderIcons3DProgressive(onChunk: (icons: Record<string, string>) => void, size = 160, per = 6, onProgress?: (done: number, total: number) => void): Promise<void> {
-  const keys = Object.keys(ICONS3D);
+  // les objets sculptés de l'interface (public/ui) remplacent ceux générés ici
+  const keys = Object.keys(ICONS3D).filter((k) => !IMAGES.includes(k));
   let i = 0;
   return new Promise((done) => {
     const step = () => {

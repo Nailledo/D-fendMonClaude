@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fenetre from './Fenetre.svelte';
+  import { ICON } from './icons';
   import { audio } from '../audio/Audio';
   import { ACTION_LABELS, DEFAULT_KEYS, applyPreset, keyLabel, keys, resetKeys, saveKeys, saveSettings, settings, type Action, type Quality } from '../settings';
   import { ui } from '../state.svelte';
@@ -12,6 +14,7 @@
 
   function commit() {
     const reload = s.antialias !== settings.antialias || s.shadows !== settings.shadows || s.quality !== settings.quality || s.decorDensity !== settings.decorDensity;
+    if (s.lights !== settings.lights && app.renderer) app.renderer.postFailed = false;
     Object.assign(settings, s);
     saveSettings();
     audio.applyVolumes();
@@ -53,18 +56,9 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="overlay-bg">
-  <div class="panel box" data-capturing={capturing ? '1' : undefined}>
-    <div class="head">
-      <h2>Paramètres</h2>
-      <button class="btn small" onclick={close}>Fermer</button>
-    </div>
-    <div class="seg tabs">
-      {#each [['gfx', 'Graphismes'], ['audio', 'Audio'], ['keys', 'Contrôles'], ['access', 'Accessibilité']] as [id, label]}
-        <button class:on={tab === id} onclick={() => { commit(); tab = id as typeof tab; }}>{label}</button>
-      {/each}
-    </div>
-    <div class="body scroll">
+<Fenetre titre="Réglages" icone="engrenage" fb={ICON.gear} largeur="720px" haute onclose={close} onglet={tab} ononglet={(t) => { commit(); tab = t as typeof tab; }}
+  onglets={[['gfx', 'Image'], ['audio', 'Son'], ['keys', 'Commandes'], ['access', 'Confort']]} attrs={{ 'data-capturing': capturing ? '1' : undefined }}>
+    <div class="body">
       {#if tab === 'gfx'}
         <div class="seg presets">
           {#each [['bas', 'Bas'], ['moyen', 'Moyen'], ['haut', 'Haut'], ['ultra', 'Ultra']] as [q, label]}
@@ -79,7 +73,8 @@
           </select>
         </label>
         <label class="check"><input type="checkbox" bind:checked={s.shadows} onchange={commit} /> Ombres</label>
-        <label class="check"><input type="checkbox" bind:checked={s.antialias} onchange={commit} /> Anticrénelage (MSAA)</label>
+        <label class="check"><input type="checkbox" bind:checked={s.lights} onchange={commit} /> Effets de lumière (halo, rayons, poussières)</label>
+        <label class="check"><input type="checkbox" bind:checked={s.antialias} onchange={commit} /> Bords très lisses (MSAA, plus coûteux)</label>
         <label class="check"><input type="checkbox" bind:checked={s.dynRes} onchange={commit} /> Résolution dynamique (baisse la résolution si le jeu ralentit)</label>
         {#if needReload}<p class="warn">Certains réglages s’appliquent au rechargement. <button class="btn small" onclick={() => location.reload()}>Recharger</button></p>{/if}
       {:else if tab === 'audio'}
@@ -111,14 +106,10 @@
         <label class="check"><input type="checkbox" bind:checked={s.colorblind} onchange={commit} /> Mode daltonien (motifs sur les couleurs de joueurs)</label>
       {/if}
     </div>
-  </div>
-</div>
+</Fenetre>
 
 <style>
-  .box { width: min(640px, 100%); max-height: 88vh; display: flex; flex-direction: column; gap: 14px; }
-  .head { display: flex; justify-content: space-between; align-items: center; }
-  h2 { margin: 0; font-size: 2em; }
-  .body { display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
+  .body { display: flex; flex-direction: column; gap: 16px; }
   label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; }
   label.check { flex-direction: row; align-items: center; gap: 10px; font-weight: 400; }
   .muted { color: var(--muted); margin: 0; font-size: 0.9em; }
@@ -126,7 +117,7 @@
   .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
   .krow { display: flex; align-items: center; gap: 6px; font-size: 0.92em; }
   .krow span { flex: 1; }
-  .kb { min-width: 96px; cursor: pointer; padding: 5px 8px; border: 2.5px solid var(--ink); border-radius: var(--r-xs); background: var(--panel-hi); box-shadow: 0 2px 0 var(--ink); color: var(--text); font-weight: 900; }
+  .kb { min-width: 96px; cursor: pointer; padding: 5px 8px; border: 1.5px solid var(--line); border-radius: var(--r-xs); background: var(--panel-hi); box-shadow: 0 2px 5px rgba(48, 26, 8, 0.22); color: var(--text); font-weight: 900; }
   .kb:hover { background: #fff; }
   .kb.cap { background: var(--toon-gold); }
   .kb.conf { background: #ffd9d3; color: var(--bad); }

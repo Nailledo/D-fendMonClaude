@@ -24,7 +24,8 @@ export function passiveIcon(p: { id: string; icon?: string }): { k: string; fb: 
   return { k: 'cp_' + p.id, fb: p.icon ? nodeIcon(p.icon) : LINE_SKILL.passive };
 }
 
-export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+/** couleur de classe pour l'interface : la teinte du jeu, assourdie comme une encre sur le papier */
+export const hex = (c: number) => '#' + [16, 8, 0].map((d) => Math.round((((c >> d) & 255) * 0.72 + ((0x5b3817 >> d) & 255) * 0.28)).toString(16).padStart(2, '0')).join('');
 
 /** Dessin d'un nœud de l'arbre (clé d'icône des données). */
 export const nodeIcon = (key: string) => LINE_SKILL[key] ?? ICON[key as keyof typeof ICON] ?? LINE_SKILL.passive;

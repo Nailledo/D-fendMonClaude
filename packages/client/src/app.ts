@@ -2,9 +2,10 @@ import {
   ENEMIES, HERO_IDS, LEVELS, buildRuntimeMap, type Difficulty, type EndInfo, type GameConfig, type HeroId, type Mode, type ServerMsg,
 } from '@dfend/shared';
 import { audio } from './audio/Audio';
-import { K, buildLods, ensureModels, gameModelKeys, loadManifest, portraitModelKeys } from './art/models';
+import { K, buildLods, ensureModels, castleKey, gameModelKeys, loadManifest, portraitModelKeys } from './art/models';
 import { endLoading, nextFrame, setLoading, span, startLoading, warmup } from './loading';
 import { renderIcons3DProgressive } from './render/icons3d';
+import { chargerImages } from './ui/images';
 import { renderPortraits } from './render/portraits';
 import { GameClient } from './game/GameClient';
 import { LocalHost } from './net/host';
@@ -61,9 +62,10 @@ class App {
   async boot() {
     startLoading('Chargement…');
     try {
+      const images = chargerImages();
       await loadManifest();
       setLoading(0.04, 'Chargement des modèles 3D…');
-      const keys = [...['kessin1', 'gobelin', 'loup', 'brute', 'corbeau'].map(K.enemy), ...gameModelKeys('vallee', [], []), ...portraitModelKeys()];
+      const keys = [...['kessin1', 'gobelin', 'loup', 'brute', 'corbeau'].map(K.enemy), ...gameModelKeys('vallee', [], []), castleKey('vallee', false, true), ...portraitModelKeys()];
       await ensureModels(keys, span(0.04, 0.6));
       await buildLods(keys, span(0.6, 0.7, 'Optimisation des modèles…'));
       setLoading(0.7, 'Portraits des héros…');
@@ -72,6 +74,7 @@ class App {
       // couleur de peau changée : portraits des héros refaits
       onSkinChange((k) => (ui.portraits = { ...ui.portraits, ...renderPortraits(k, true) }));
       await renderIcons3DProgressive((chunk) => (ui.icons = { ...ui.icons, ...chunk }), 160, 6, span(0.72, 0.9, 'Icônes…'));
+      await images;
     } catch (e) {
       console.warn('Chargement incomplet :', e);
     }
@@ -80,7 +83,7 @@ class App {
     if (!this.game) {
       this.showTitle();
       this.title!.update(1 / 60);
-      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera);
+      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera, () => this.renderer.render());
     }
     await endLoading();
   }
@@ -107,7 +110,13 @@ class App {
     const target = settings.fpsCap > 0 ? 1 / settings.fpsCap : 1 / 60;
     let s = r.dynScale;
     const now = performance.now();
-    if (avg > target * 1.3 + 0.002) { s = Math.max(0.55, s - 0.1); d.good = 0; d.hold = now + 12000; }
+    if (avg > target * 1.3 + 0.002) {
+      // d'abord un peu de netteté, puis les effets de lumière, et seulement ensuite le reste de la netteté
+      if (s <= 0.81 && r.lit) r.dropPost();
+      else s = Math.max(0.55, s - 0.1);
+      d.good = 0;
+      d.hold = now + 12000;
+    }
     // on ne remonte qu'après un long moment sans ralentissement (pas de va-et-vient visible de la netteté)
     else if (avg < target * 1.08 && now > d.hold && ++d.good >= 3) { s = Math.min(1, s + 0.05); d.good = 0; }
     if (s !== r.dynScale) {
@@ -192,7 +201,7 @@ class App {
       setLoading(0.85, 'Préparation des effets…');
       await nextFrame();
       this.renderer.update(1 / 60, performance.now() / 1000);
-      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera);
+      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera, () => this.renderer.render());
       if (gen !== this.launchGen) return;
       await endLoading();
       if (gen === this.launchGen) game.resumeAfterLoad();

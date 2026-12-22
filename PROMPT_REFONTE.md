@@ -36,9 +36,8 @@ Tu es directeur artistique technique et développeur principal du jeu. Trois obj
 
 Le jeu est riche et équilibré. Conserve : la simulation déterministe à 20 ticks/s et la validation des scores par
 rejeu, le multijoueur, la connexion Discord, l'Atelier, l'arbre du héros (6 classes, 3 routes), les 11 sorts, la
-météo, le jour et la nuit, la vue du héros, le prologue, l'humour des textes, l'habillage « Coffre à jouets » et
-« Livre du conteur » de l'interface, le HUD tactile (bon sur un téléphone simulé en paysage). Pas de nouvelle dépendance au
-chargement de la page sans raison mesurée.
+météo, le jour et la nuit, le prologue, l'humour des textes, l'interface « Carnet d'aventure » (section 3) et le HUD tactile.
+Pas de nouvelle dépendance au chargement de la page sans raison mesurée.
 
 ---
 
@@ -96,8 +95,8 @@ de trône dans la « Salle du Trône », seulement un chemin et du décor semé 
 
 **Aucun aspect géométrique.** Pas de facettes, pas de low-poly, pas de cubes, cônes ou cylindres reconnaissables. On veut
 les beaux modèles lisses et ronds d'un vrai jeu de tower defense du commerce. Chaque personnage ressemble à une figurine
-de vinyle peinte à la main, posée sur un diorama : l'interface raconte déjà un coffre à jouets, la 3D raconte la même
-chose.
+de vinyle peinte à la main, posée sur un diorama ; ce diorama sort d'une vieille carte, et l'interface est le carnet de
+l'aventurier qui la tient.
 
 ### Références (s'en inspirer, ne jamais copier un personnage)
 
@@ -145,6 +144,30 @@ chose.
 
 ---
 
+### L'interface : un carnet d'aventure
+
+**Fait** (`app.css`, `ui/*.svelte`, matières et objets dans `art/`). À respecter pour tout nouvel écran :
+
+- **Aucun aplat bleu ni violet, aucun panneau de verre sombre, aucun dégradé décoratif.** C'est ce qui donnait un air de
+  gabarit tout fait. Le bleu n'existe que sur les objets du royaume : blason, toits, plumet.
+- Chaque pièce est une **matière**, et la matière dit à quoi elle sert :
+
+| Matière | Usage | Image |
+|---|---|---|
+| Parchemin aux bords roussis, traits à la plume | ce qui se lit : fenêtres, fiches, dialogues | `feuille`, `papier`, `trait` |
+| Étiquette de papier | ce qui flotte sur la partie : vies, or, vague, messages | `etiquette`, `etiquette-kraft` |
+| Planche de bois | ce qui se presse ; miel pour l'action principale, clair pour le reste, rouge pour détruire | `bouton-*` |
+| Rond de cuir cousu | outils : retour, pause, réglages | `cuir`, `cuir-sombre` |
+| Sceau de cire | ce qui compte : jouer, chapitres de la carte | `sceau-*` |
+
+- Texte à l'encre brune (`--ink`), jamais blanc sur du papier. Contraste de 4,5 au moins.
+- Une seule action miel par écran. Le retour est toujours en haut à gauche, l'action toujours en bas.
+- En jeu, l'interface ne couvre pas plus de 12 % de l'écran : ressources en haut à gauche, vague en haut au centre, pause en haut à
+  droite, héros et sorts en bas à gauche, fiche de la sélection en bas à droite. Sur téléphone, tout ce qui se touche est en bas.
+- La carte de campagne est un royaume en relief qui sort d'une carte dessinée à la plume (`art/carte.py`).
+
+---
+
 ## 4. La chaîne Python et Blender
 
 Elle existe et marche : **pars de `art/`, ne la réécris pas.** Voir `art/README.md`.
@@ -174,6 +197,9 @@ python3.13 -m venv .venv-art && .venv-art/bin/pip install -r art/requirements.tx
 | `art/lib/pieces.py`, `batir.py` | briques communes : yeux, poings ; tours, toits de tuiles, planches, rochers, petits habitants |
 | `art/lib/palette.py` | toutes les couleurs |
 | `art/lib/glb.py`, `preview.py` | export compact, planches de contrôle |
+| `art/papier.py` | matières de l'interface : parchemin, étiquettes, planches, cuir, cire (calculées, 3 s) |
+| `art/interface.py` | objets de l'interface et titre du jeu, sculptés puis rendus en images |
+| `art/carte.py` | carte de campagne |
 | `art/models/` | les modèles ; `__init__.py` est le catalogue (clé du manifeste → fonction) |
 
 - Même graine, même fichier. Les **GLB produits sont commités** : l'image Docker se construit sans Blender. Les scripts font
@@ -191,6 +217,7 @@ python3.13 -m venv .venv-art && .venv-art/bin/pip install -r art/requirements.tx
 | Petites pièces anguleuses après réduction | donner plus de poids (`w`) à la pièce ; un minimum par pièce est déjà garanti |
 | Tuiles ou lames déchirées | en faire de vrais volumes épais aux bords ronds, pas du relief sur une surface |
 | Puissance d'un nombre négatif : `NaN`, modèle vide | borner à 0 avant la puissance |
+| Grand modèle allégé dans le navigateur : toits et murs « froissés » (les normales du petit relief restent sur de grandes facettes) | version légère **sculptée** par Python avec `lisse` (`castle:*:loin`) ; le navigateur n'allège que l'ombre |
 | 16 attributs au plus par sommet en WebGL | peau, brillance et émission partagent `aSkin` (3 valeurs) |
 | Mousse, herbe et pierre claire « brûlées » par le soleil du jeu | couleurs moins claires dans la palette que sur la planche |
 
@@ -251,9 +278,9 @@ minuscule réservée aux ombres.
 | Arme | 2 000 à 2 800 | 500 |
 | Tour (niveaux 1 → 5) | 12 000 → 22 000 | 2 400 → 4 400 |
 | Arbre, rocher, herbe | 500 à 2 100 | 100 à 420 |
-| Château | 52 000 | 10 000 |
+| Château | 52 000 (qualité haute, et écran titre dès la moyenne), 24 000 (`:loin`) | jamais allégé, sauf l'ombre |
 
-Total dans `pnpm bench` : **120 draw calls et 350 000 triangles au plus**. Dossier `models/` sous 25 Mo une fois tout refait
+Total dans `pnpm bench` : **120 draw calls et 350 000 triangles au plus**, en moyenne sur 10 s (le banc échoue au-delà). Dossier `models/` sous 25 Mo une fois tout refait
 (environ 200 Ko par personnage ou tour), et moins de 6 Mo à charger pour le premier niveau : ne charge que la distribution
 de la partie (`LevelDef.roster` ou les ennemis de la survie), puis le reste en arrière-plan.
 
@@ -363,14 +390,16 @@ habitées** : on voit ceux qui y travaillent, ils visent, rechargent et fêtent 
   biome.
 - Contour fin (coque inversée) sur le héros, les boss et l'élément survolé ou sélectionné, pas sur le reste.
 - Ombre de contact douce sous chaque unité, même quand les ombres portées sont désactivées.
-- Émissif (lave, cristaux, fenêtres la nuit, braises) : le canal existe (`emis`). Halo lumineux facultatif en qualité
-  haute, seulement si la mesure l'autorise.
+- **Lumière vivante, faite** : halo autour de ce qui brille, couleurs par biome, lissage et vignette (`render/Post.ts`) ; ombres de
+  nuages qui glissent sur la carte, lumière des torches la nuit (`uAmb` et `uLamps` dans `materials.ts` et `terrain.ts`) ; rayons
+  de soleil, pollen, lucioles et braises (`render/Ambiance.ts`). Coupée en qualité basse et par le réglage « Effets de lumière » ;
+  retirée la première quand l'appareil peine. Reste à faire : reflets du ciel sur l'eau, éclair pendant l'orage, chaleur qui
+  ondule au-dessus de la lave, lumière projetée par les sorts et les explosions.
 - Sol, **fait** (`render/terrain.ts`) : herbe épaisse et bombée, chemin creusé dedans avec un bord arrondi, mares au fond d'une
   plage. Quatre champs calculés une fois (distance à l'herbe, à la rive, relief, distance aux emplacements) servent au maillage,
   à la hauteur des personnages et à l'éclairage par pixel. Le maillage ne se densifie qu'au bord du chemin. Teintes par biome
   dans `LOOKS`, ajouts propres dans `PAINT` (flaques du Marais, croûte fendue de la Cendre), liquides dans `LIQUID`.
-- Refais les **portraits** et la **scène d'accueil** avec les nouveaux modèles. L'accueil montre la même idée que le
-  reste : un coffre ouvert d'où sort le diorama d'Aubeclair.
+- Refais les **portraits** avec les nouveaux modèles. L'accueil montre déjà le château, une bataille et le héros choisi.
 
 ---
 
@@ -410,10 +439,10 @@ seul chapardeur, très loin devant », « le dernier chaman ».
 
 ### Des souvenirs
 
-- **La vitrine** : l'encyclopédie devient l'étagère du coffre à jouets. Chaque ennemi vaincu y pose sa figurine, qu'on
+- **La vitrine** : l'encyclopédie devient le bestiaire du carnet. Chaque ennemi vaincu y pose sa figurine, qu'on
   fait tourner du doigt et qui joue ses clips. Les boss et les secrets ont un socle à eux.
 - Les lettres d'Ethan, portées par le corbeau, se relisent dans un carnet.
-- La carte de l'histoire devient un diorama qui se peuple des repères des niveaux terminés.
+- La carte de l'histoire (en relief, **faite**) se peuple des repères des niveaux terminés.
 
 ### Le son
 
@@ -469,9 +498,11 @@ Travaille par étapes, un commit par sujet, en gardant le jeu jouable à chaque 
 | 4. Marais | 7 ennemis, Vasière, décor, niveaux 4 et 5 | idem |
 | 5. Cendre | 6 ennemis, les trois Kessin, décor, niveaux 6 à 8 | idem |
 | 6. Survie, accueil, portraits, icônes, vitrine | plus aucun ancien modèle | `art:check` au vert, anciens dossiers supprimés |
-| 7. Ergonomie | section 9 | captures dans chaque format |
+| 7. Ergonomie | section 9 (interface déjà refaite) | captures dans chaque format |
 | 8. Architecture | section 10 | tests de référence identiques |
-| 9. Âme | section 8 : règles de cartes, vagues écrites, réactions, son | `pnpm balance` et `pnpm tune` relancés, rapport d'équilibrage |
+| 9. Performances et stabilité | section 13 ; les mesures d'abord, **avant** les étapes 2 à 6 si le jeu se fige ou se ferme chez quelqu'un | budgets tenus, tests de longue partie au vert |
+| 10. Première personne | section 14 | critères de fin de la section 14 |
+| 11. Âme | section 8 : règles de cartes, vagues écrites, réactions, son | `pnpm balance` et `pnpm tune` relancés, rapport d'équilibrage |
 
 L'ergonomie (7) peut passer avant les biomes si on te le demande : elle ne dépend pas des modèles.
 
@@ -484,8 +515,10 @@ secrets de la Vallée, grotte, château avec herse et drapeaux, lumière douce, 
 **Fait dans les trois biomes** : terrain, chemin, eau, vase et lave ; décor (`art/models/biomes.py`), grottes et châteaux du
 Marais et de la Cendre ; nénuphars, roseaux et galets des rives.
 
+**Interface refaite** : accueil, carte, toutes les fenêtres, HUD, menu radial, dialogues, fin de partie, écran de chargement.
+
 **Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis, les autres niveaux de tours,
-les mines et les campements, les secrets du Marais et de la Cendre, les projectiles, l'accueil et les icônes. **Pas commencé** : les vrais
+les mines et les campements, les secrets du Marais et de la Cendre, les projectiles, une partie des icônes de compétences. **Pas commencé** : les vrais
 squelettes et clips (section 5), le repère du pont (section 8).
 
 ### Décisions à faire valider à la fin de l'étape 1
@@ -518,6 +551,144 @@ Propose ta recommandation et continue avec elle si personne ne répond, sauf pou
 - chaque coup visible tombe avec ses dégâts ;
 - chaque carte se reconnaît sur une vignette sans titre ;
 - les budgets, les tests et le test multijoueur passent dans l'intégration continue.
+
+---
+
+## 13. Performances et stabilité
+
+But : un jeu fluide sur un téléphone de milieu de gamme, et qui ne se fige, ne se vide ni ne se bloque jamais. **Mesure
+d'abord, corrige ensuite, remesure** : aucun changement « pour les performances » sans un chiffre avant et après.
+
+### Se donner des yeux
+
+1. **Panneau F3 complet** : images par seconde (moyenne et 1 % les plus lentes), temps du calcul, du rendu et de la mise à jour
+   de l'interface, draw calls, triangles, textures et géométries en mémoire, retard du serveur, ticks simulés par seconde.
+2. **Journal de bord** : `window.onerror`, `unhandledrejection`, erreurs du worker et pertes de contexte vont dans une liste
+   de 50 lignes, copiable depuis les réglages. Aucun `catch` vide.
+3. **Banc d'essai** : garde `pnpm bench` et ajoute trois scènes : pire vague de survie à 4 joueurs, nuit de pluie avec boss,
+   vue à la première personne au milieu de la mêlée. Relève aussi la mémoire après 10 parties enchaînées.
+
+### Budgets
+
+| Mesure | Téléphone moyen (qualité basse) | PC courant (moyenne) |
+|---|---|---|
+| Images par seconde | 30 au moins, 45 visés | 60 |
+| Travail du fil principal par image | 12 ms | 6 ms |
+| Un tick de simulation (survie, 4 joueurs) | 8 ms | 4 ms |
+| Draw calls, triangles | 90, 200 000 | 120, 350 000 |
+| Mémoire après 10 parties | + 5 % au plus par rapport à la première | idem |
+| Premier niveau jouable (4G simulée) | 12 s | 5 s |
+
+Un conteneur sans carte graphique ne mesure ni les images par seconde ni la chauffe : note ces lignes « à vérifier sur un
+vrai appareil » et donne la marche à suivre, ne les invente pas.
+
+### Fluidité
+
+1. **Zéro allocation par image** dans la boucle, `Entities`, `InstPool` et `Fx` : pas de tableau, de fermeture ni de `Vector3`
+   créés à chaque image. Vérifie avec un profil mémoire de 30 s : une ligne presque plate, pas des dents de scie.
+2. **Interface découplée** : le HUD se rafraîchit 10 fois par seconde, et seulement les valeurs qui ont changé. Ce qui suit la
+   scène (crânes, menu radial) bouge par `transform`, sans relire la mise en page pendant l'image.
+3. **Envois à la carte graphique** : ne renvoie que la partie utilisée de chaque tampon d'instances ; un seul agrandissement par
+   doublement de taille ; matériaux et shaders préparés pendant le chargement (`warmup`), jamais en pleine vague.
+4. **Qualité qui s'adapte** : l'ordre existe déjà (effets de lumière coupés en premier, puis résolution). Ajoute ensuite ombres
+   puis densité du décor, une étape toutes les 3 s au plus, et une remontée prudente. Le joueur garde la main dans les réglages.
+5. **Interpolation** : les unités avancent entre deux ticks avec le temps réel, même quand un tick arrive en retard ; au-delà de
+   250 ms de retard, on rattrape en accéléré, sans saut.
+6. **Chargement** : la distribution de la partie d'abord, le reste en arrière-plan. Les modèles sont décodés par lots de 10 ms.
+   Icônes et textures en WebP, avec leurs dimensions déclarées.
+
+### Éviter les bugs
+
+| Risque | Ce qu'il faut |
+|---|---|
+| **Contexte WebGL perdu** (téléphone verrouillé, onglet resté longtemps caché) : rien ne le gère aujourd'hui | écouter `webglcontextlost` et `webglcontextrestored`, mettre en pause, recréer textures et cibles de rendu, reprendre au même tick ; au second échec, message clair et bouton « Recharger » sans perdre la partie |
+| **Onglet caché** | pause automatique en solo ; en équipe, la simulation du serveur continue et le client se recale au retour |
+| **Fuite entre deux parties** | un seul point de sortie (`GameClient.dispose`) qui rend géométries, matériaux, textures, écouteurs, minuteries et worker ; un test enchaîne 10 parties et compare `renderer.info.memory` |
+| **Écouteurs en double** | tous posés avec un même `AbortController` par écran |
+| **Commande invalide ou en double** | la simulation refuse et répond pourquoi ; l'interface affiche la raison sur l'élément touché |
+| **Réseau coupé** | reprise dans la même partie pendant 60 s, états affichés en clair ; aucun écran bloqué |
+| **Sauvegarde abîmée** | version, validation et valeur par défaut pour chaque clé de `storage.ts` ; l'ancienne copie est gardée |
+| **Modèle manquant ou illisible** | modèle de secours neutre et ligne au journal, jamais d'écran noir |
+| **Shader refusé par un appareil** | version simple du matériau ; les effets de lumière se retirent déjà seuls (`postFailed`) |
+
+### Filet de sécurité
+
+- Test « longue partie » : 60 vagues de survie, 4 robots qui jouent au hasard, sans erreur, `NaN` ni unité hors de la carte.
+- Test « doigts nerveux » dans `pnpm smoke` : 500 clics, touches et changements d'écran au hasard (graine fixe).
+- Test des tailles d'écran : aucun bouton hors de l'écran, ni sous un autre, dans les cinq formats de la section 9.
+- Ces tests, `bench` et `typecheck` tournent dans l'intégration continue ; un budget dépassé bloque la fusion.
+
+---
+
+## 14. Vue à la première personne
+
+Aujourd'hui, la vue du héros est une **caméra de spectateur** : on tourne la tête en glissant la souris et on se déplace au
+clic droit. On veut une vraie vue à la première personne : **se déplacer avec ZQSD, regarder avec la souris, frapper au clic**.
+
+### Commandes
+
+| Action | Clavier et souris | Manette | Tactile |
+|---|---|---|---|
+| Entrer, sortir | `G`, ou l'œil sur le portrait ; `Échap` pour sortir | Select | bouton œil |
+| Avancer, reculer, pas de côté | **Z S Q D** (et les flèches) | stick gauche | manette virtuelle sous le pouce gauche, qui naît où le doigt se pose |
+| Regarder | souris, pointeur capturé | stick droit | glisser sur la moitié droite |
+| Attaquer | clic gauche (maintenu : enchaîner) | RT | bouton épée ; attaque automatique en option |
+| Compétences et ultime | `A`, `E`, `R` | X, Y, B | boutons autour de l'épée |
+| Sorts et objets | `1` à `4`, visés au centre de l'écran | croix | mêmes boutons qu'en vue d'ensemble |
+| Lancer la vague | `Entrée` | Start | bouton |
+| Courir vers l'ordre donné | clic droit sur le sol : le héros y va seul, une touche de déplacement reprend la main | | |
+
+- **Les touches dépendent du mode.** En vue d'ensemble, `KeyQ`, `KeyW`, `KeyS`, `KeyD` et `KeyZ` servent déjà (compétences, vente,
+  ralliement, construction). Crée deux jeux de touches dans `settings.ts` (`keys` et `keysFpv`), chacun modifiable dans les
+  réglages, avec la même détection des doublons.
+- Lis la **position** des touches (`event.code` : `KeyW KeyA KeyS KeyD`), jamais la lettre : ZQSD sur un clavier français et WASD
+  ailleurs marchent sans réglage. Affiche la lettre réelle avec `keyLabel`.
+- Un changement de fenêtre, une perte du pointeur ou l'ouverture du chat **relâche toutes les touches** : le héros ne court
+  jamais tout seul.
+- Construire et améliorer restent dans la vue d'ensemble : `Tab` y remonte le temps d'un choix, puis redescend.
+
+### Déplacement : dans la simulation, prédit par le client
+
+1. Nouvelle commande `hdir` : direction dans le monde sur 8 bits, allure sur 2 bits. Le client l'envoie **quand elle change**,
+   avec un rappel toutes les 250 ms ; sans nouvelle depuis 500 ms, la simulation arrête le héros. Ajoute-la **à la fin** du
+   protocole, avec contrôle côté serveur et rejeu des scores.
+2. Le héros avance à **sa vitesse normale** : la vue ne donne aucun avantage. Reculer : 70 %. Il glisse le long des tours, des
+   rochers et de l'eau (`pushOut` existe) au lieu de s'y coller.
+3. Un mouvement direct annule l'ordre `hmove` en cours et libère la cible ; lâcher les touches laisse l'attaque automatique
+   reprendre, comme en vue d'ensemble.
+4. **Prédiction** : le client déplace la caméra tout de suite avec les mêmes règles, garde les directions pas encore confirmées,
+   et corrige en douceur sur 150 ms (saut au-delà de 1,5 unité). À 150 ms de latence, le pas doit rester immédiat.
+5. Le résultat est déterministe : un test rejoue 30 s de déplacements et compare l'empreinte de l'état.
+
+### Caméra
+
+- `requestPointerLock` à l'entrée, avec repli sur le glisser actuel si le navigateur refuse. Sensibilité, axe vertical inversé
+  et champ de vision (60 à 95°) dans les réglages. Inclinaison bornée de −65° à +55°. Aucun lissage du regard.
+- Le héros tourne avec le regard ; les autres joueurs le voient tourner (cap envoyé avec `hdir`).
+- Vie du corps : balancement léger lié aux pas, tangage à l'atterrissage d'un coup, recul à l'impact. **Tout s'éteint** avec
+  « animations réduites », et aucun mouvement ne vient de la caméra quand le joueur ne fait rien.
+- **On voit ses mains** : un modèle `hands:*` par style d'arme (six styles), sculpté en Python, avec les poses attente, marche,
+  attaque, compétence et parade. L'image d'impact tombe avec les dégâts.
+- La caméra ne traverse ni tour, ni arbre, ni ennemi : distance minimale, et fondu des objets à moins de 0,6 unité.
+
+### Interface
+
+Une **étiquette de parchemin** en haut pour les vies, l'or et la vague ; en bas, le portrait et les compétences, réduits. Au
+centre, un point de visée qui rougit sur un ennemi à portée. Une **boussole** en haut signale les entrées, le château et les
+ennemis qui s'en approchent dans votre dos. Les dégâts reçus marquent le bord de l'écran du côté d'où ils viennent. Au
+premier passage, une seule consigne : « ZQSD pour marcher, la souris pour regarder, clic pour frapper ».
+
+### Rendu à hauteur d'homme
+
+Le modèle complet sert à moins de 12 unités, la version légère au-delà ; l'herbe ne se densifie qu'autour du joueur ; le ciel, les
+collines et la brume existent (`Sky.ts`). Même budget que la vue d'ensemble : mesure la troisième scène de `bench`.
+
+### Terminé quand
+
+- un joueur sans explication traverse le niveau 1 en première personne, tue un gobelin et revient en vue d'ensemble ;
+- `AZERTY`, `QWERTY`, manette et tactile marchent, et les touches de la vue d'ensemble n'ont pas bougé ;
+- la même partie jouée dans les deux vues donne un rejeu valide ;
+- captures prises dans les trois biomes, de jour et de nuit, sans objet qui bouche l'écran.
 
 ---
 

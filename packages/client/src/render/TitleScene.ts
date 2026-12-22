@@ -7,6 +7,7 @@ import { heroGeometry } from '../art/units';
 import { WEAPON_STYLE, heroWeapon } from '../art/weapons';
 import { settings } from '../settings';
 import { progress, ui } from '../state.svelte';
+import { Ambiance } from './Ambiance';
 import { Decal, Fx } from './Fx';
 import { InstPool, forgetPools, skinMul } from './InstPool';
 import type { Renderer } from './Renderer';
@@ -42,6 +43,7 @@ export class TitleScene {
   private group = new THREE.Group();
   private t = 0;
   private fx: Fx;
+  private ambiance: Ambiance | null = null;
   private path: SampledPath;
   private foes: Foe[] = [];
   private pools = new Map<number, InstPool>();
@@ -76,6 +78,7 @@ export class TitleScene {
     this.group.add(w.group);
     r.applyTheme(w.theme);
     this.heightAt = w.heightAt;
+    if (settings.lights) this.group.add((this.ambiance = new Ambiance('vallee', w.trees)).group);
     // les ennemis sortent de la galerie : avant sa bouche, ils sont encore sous la colline
     const e0 = w.entries[0];
     this.tunnelD = e0 ? (e0.i / Math.max(1, map.paths[0].count - 1)) * map.paths[0].length - 2.4 : -1;
@@ -179,6 +182,7 @@ export class TitleScene {
     this.syncHero();
     this.t += dt;
     const t = this.t, fx = this.fx;
+    this.ambiance?.update(this.focus.x, this.focus.z, 0, 0);
     const tick = t * TICK;
     // ------------------------------------------------ ennemis
     this.spawnT -= dt;
@@ -340,6 +344,7 @@ export class TitleScene {
 
   dispose() {
     this.r.scene.remove(this.group);
+    this.ambiance?.dispose();
     forgetPools(this.group);
   }
 }

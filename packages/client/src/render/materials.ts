@@ -19,9 +19,54 @@ function gradientMap(): THREE.DataTexture {
   return t;
 }
 
+/** torches éclairant les modèles la nuit (au plus) */
+export const LAMPS = 12;
 export const uniforms = {
   uTime: { value: 0 },
+  /** x : force de l'ombre des nuages, y : éclat des choses lumineuses (fenêtres, cristaux), z : force des torches */
+  uAmb: { value: new THREE.Vector4(0.8, 1.15, 0, 0) },
+  /** torches : x, z, hauteur de la flamme, rayon² (0 = éteinte) */
+  uLamps: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) },
 };
+
+/** Ombre des nuages au point `p` (0..1) : grandes formes molles qui dérivent, les mêmes sur le sol et sur les modèles. */
+export const CLOUD_GLSL = /* glsl */ `
+float cloudShade(vec2 p, float t) {
+  float c = sin(p.x * 0.105 - t * 0.085 + 1.6 * sin(p.y * 0.075 + 0.4)) + sin(p.y * 0.125 + t * 0.05 + 1.4 * sin(p.x * 0.085 - t * 0.03 + 2.0));
+  return smoothstep(0.55, 1.35, c);
+}
+`;
+/** Ce que l'ombre des nuages laisse passer : un peu plus froid que la lumière directe. */
+export const CLOUD_TINT = 'vec3(0.70, 0.74, 0.86)';
+
+const AMB_VERT = CLOUD_GLSL + /* glsl */ `
+uniform vec4 uAmb; uniform vec4 uLamps[${LAMPS}];
+varying vec2 vAmb;
+/** x : ombre des nuages, y : lueur des torches proches */
+vec2 ambiance(vec3 p, float t) {
+  float lamp = 0.0;
+  if (uAmb.z > 0.01) for (int i = 0; i < ${LAMPS}; i++) {
+    vec4 l = uLamps[i];
+    if (l.w <= 0.0) continue;
+    vec3 d = p - vec3(l.x, l.z, l.y);
+    lamp += pow(max(0.0, 1.0 - dot(d, d) / l.w), 2.0);
+  }
+  return vec2(cloudShade(p.xz, t) * uAmb.x, min(lamp, 1.3) * uAmb.z);
+}
+`;
+const AMB_PROJECT = /* glsl */ `
+#include <project_vertex>
+{
+  vec4 ambP = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    ambP = instanceMatrix * ambP;
+  #endif
+  vAmb = ambiance((modelMatrix * ambP).xyz, uTime);
+}`;
+const AMB_FRAGMENT = /* glsl */ `
+outgoingLight *= mix(vec3(1.0), ${CLOUD_TINT}, vAmb.x);
+outgoingLight += diffuseColor.rgb * vec3(1.0, 0.60, 0.26) * vAmb.y;
+`;
 
 let grad: THREE.DataTexture | null = null;
 export function toonGradient() {
@@ -372,7 +417,7 @@ const LOOK_FRAGMENT = /* glsl */ `
     outgoingLight = mix(outgoingLight, outgoingLight * (0.80 + 0.50 * refl), g);
   }
   #endif
-  outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.15, vLook.y);
+  outgoingLight = mix(outgoingLight, diffuseColor.rgb * LUEUR, vLook.y);
 }
 #include <opaque_fragment>`;
 
@@ -384,7 +429,7 @@ export function portraitMaterial(map: THREE.Texture | null = null, team = 0x2f6f
     shader.vertexShader = 'varying vec2 vLook;\nattribute vec3 aSkin;\nattribute vec4 aAnim;\n' + shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
 vLook = aSkin.yz;
 if (aSkin.y > 0.0 && aAnim.x > 6.5 && aAnim.x < 7.5) vColor.rgb *= vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)});`);
-    shader.fragmentShader = 'varying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT);
+    shader.fragmentShader = '#define LUEUR 1.15\nvarying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT);
   };
   if (map?.userData.cutout) { m.alphaTest = 0.5; m.side = THREE.DoubleSide; }
   m.customProgramCacheKey = () => `portrait-${team}-${map ? 1 : 0}`;
@@ -399,9 +444,9 @@ if (aSkin.y > 0.0 && aAnim.x > 6.5 && aAnim.x < 7.5) vColor.rgb *= vec3(${c.r.to
 export function animMaterial(map: THREE.Texture | null = null): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), ...(map ? { map } : {}) });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
-    shader.vertexShader = 'varying float vDither;\nvarying vec2 vLook;\n' + ANIM_HEAD + shader.vertexShader.replace('#include <begin_vertex>', ANIM_BEGIN).replace('#include <color_vertex>', COLOR_PATCH);
-    shader.fragmentShader = 'varying float vDither;\nvarying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT).replace(
+    Object.assign(shader.uniforms, { uTime: uniforms.uTime, uAmb: uniforms.uAmb, uLamps: uniforms.uLamps });
+    shader.vertexShader = 'varying float vDither;\nvarying vec2 vLook;\n' + ANIM_HEAD + AMB_VERT + shader.vertexShader.replace('#include <project_vertex>', AMB_PROJECT).replace('#include <begin_vertex>', ANIM_BEGIN).replace('#include <color_vertex>', COLOR_PATCH);
+    shader.fragmentShader = '#define LUEUR uAmb.y\nuniform vec4 uAmb;\nvarying vec2 vAmb;\nvarying float vDither;\nvarying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT.replace('{\n', AMB_FRAGMENT + '{\n')).replace(
       '#include <clipping_planes_fragment>',
       '#include <clipping_planes_fragment>\nif (vDither > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;',
     );

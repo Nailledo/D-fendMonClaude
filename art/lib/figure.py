@@ -135,8 +135,9 @@ def occlusion(scene, V, N, size, ground=True):
 OMBRE = lin(0x6a5aa8)
 
 
-def build(parts, tris, lim=((-1.2, -0.1, -1.2), (1.2, 2.2, 1.2)), h=0.012, ombre=OMBRE, ground=True, grade=(0.74, 0.55), clamp0=True, portee=None):
-    """sculpte et peint chaque partie ; renvoie les tableaux du modèle complet"""
+def build(parts, tris, lim=((-1.2, -0.1, -1.2), (1.2, 2.2, 1.2)), h=0.012, ombre=OMBRE, ground=True, grade=(0.74, 0.55), clamp0=True, portee=None, lisse=0.0):
+    """sculpte et peint chaque partie ; renvoie les tableaux du modèle complet
+    `lisse` : version allégée ; les normales ignorent le relief plus fin que ses grands triangles (en multiples du pas de la partie)"""
     raw = []
     for p in parts:
         V, T = grid_mesh(p.vol.f, p.h or h, lim)
@@ -172,6 +173,7 @@ def build(parts, tris, lim=((-1.2, -0.1, -1.2), (1.2, 2.2, 1.2)), h=0.012, ombre
             bas = mix(grade[0], 1.0, smooth(0, grade[1] * H, V[:, 1]))
             col = col * (ciel * bas * (1 + 0.55 * edge))[:, None]
             col = col * mix(ombre[None] * 0.62, np.ones((1, 3), F), k)
+        if lisse: N = grad(p.vol.f, V, (p.h or h) * lisse)
         out['v'].append(V); out['n'].append(N); out['c'].append(np.clip(col, 0, 1))
         out['anim'].append(np.tile(np.array([p.part, *p.pivot], F), (len(V), 1)))
         out['mat'].append(np.tile(np.array([p.gloss, p.emis], F), (len(V), 1)))

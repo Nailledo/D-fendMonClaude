@@ -30,6 +30,8 @@ CATALOGUE = {
     'castle:cendre': lambda: biomes.habiller(lieux.chateau(), 'cendre'), 'castle:cendre:low': lambda: biomes.habiller(lieux.chateau(True), 'cendre'),
     'slot:0': decor.emplacement, 'slot:1': lambda: decor.emplacement(True),
     'spawn:vallee': lieux.grotte, 'castle:vallee': lieux.chateau, 'castle:vallee:low': lambda: lieux.chateau(True),
+    # châteaux de la vue de jeu : trois fois moins de triangles, normales adoucies à cette échelle
+    **{f'castle:{b}{l}:loin': (lambda b=b, l=l: (lieux.chateau(bool(l), True) if b == 'vallee' else biomes.habiller(lieux.chateau(bool(l), True), b))) for b in ('vallee', 'marais', 'cendre') for l in ('', ':low')},
     'castle:portcullis': lieux.herse, 'castle:flag': lieux.drapeau,
     'prop:poudre': accessoires.poudre, 'prop:camp': accessoires.camp, 'prop:mouton': accessoires.mouton,
     'prop:epee': accessoires.epee_rocher, 'prop:puits': accessoires.puits, 'prop:torche': accessoires.torche,

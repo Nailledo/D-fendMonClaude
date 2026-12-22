@@ -3,20 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#8fd0f0" />
+    <meta name="theme-color" content="#c9a468" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>D-Fend : La Quête de Samuel</title>
     <meta name="description" content="Tower defense 3D coopératif jusqu'à 4 joueurs." />
+    <link rel="preload" as="image" href="/ui/titre.webp" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
     <canvas id="scene"></canvas>
     <!-- écran affiché avant le chargement du script (remplacé par l'écran de chargement du jeu) -->
-    <div id="boot" style="position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:radial-gradient(ellipse at 50% 120%,#7cc242 0 28%,transparent 28.2%),radial-gradient(ellipse at 50% 30%,#bfe5f7 0%,#8fd0f0 55%,#6fb6de 100%);font:900 15px system-ui,sans-serif">
-      <div style="font:900 clamp(64px,14vw,112px) system-ui,sans-serif;text-transform:uppercase;color:#ffc53a;-webkit-text-stroke:10px #2b1a12;paint-order:stroke fill;text-shadow:0 7px 0 #2b1a12;transform:rotate(-3deg)">D-Fend</div>
-      <div style="width:min(440px,80vw);height:24px;border-radius:999px;background:#5a3f33;border:3px solid #2b1a12;box-shadow:0 4px 0 #2b1a12;overflow:hidden"><div style="width:30%;height:100%;border-radius:999px;background:#ffc53a;animation:bootbar 1.2s ease-in-out infinite alternate"></div></div>
+    <div id="boot" style="position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(ellipse at 50% 38%,rgba(255,240,204,.8),rgba(255,240,204,0) 62%),#c9a468 url(/ui/kraft.webp);font:900 15px system-ui,sans-serif">
+      <img src="/ui/titre.webp" alt="D-Fend : La Quête de Samuel" width="1160" height="540" style="width:min(560px,86vw);height:auto" />
+      <div style="width:min(420px,76vw);height:20px;padding:3px;border-radius:999px;background:#4a2c15;box-shadow:0 0 0 2px #d9b273,0 6px 16px rgba(0,0,0,.4);overflow:hidden"><div style="width:30%;height:100%;border-radius:999px;background:linear-gradient(#ffe08a,#f2a922);animation:bootbar 1.2s ease-in-out infinite alternate"></div></div>
       <style>@keyframes bootbar{from{margin-left:0}to{margin-left:70%}}</style>
     </div>
     <div id="app"></div>

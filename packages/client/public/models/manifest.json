@@ -703,6 +703,42 @@
    "height": 0.611,
    "tris": 2994,
    "blender": true
+  },
+  "castle:vallee:loin": {
+   "file": "castle-vallee-loin.glb",
+   "height": 13.644,
+   "tris": 24592,
+   "blender": true
+  },
+  "castle:vallee:low:loin": {
+   "file": "castle-vallee-low-loin.glb",
+   "height": 6.29,
+   "tris": 19206,
+   "blender": true
+  },
+  "castle:marais:loin": {
+   "file": "castle-marais-loin.glb",
+   "height": 13.644,
+   "tris": 24592,
+   "blender": true
+  },
+  "castle:marais:low:loin": {
+   "file": "castle-marais-low-loin.glb",
+   "height": 6.29,
+   "tris": 19206,
+   "blender": true
+  },
+  "castle:cendre:loin": {
+   "file": "castle-cendre-loin.glb",
+   "height": 13.644,
+   "tris": 24592,
+   "blender": true
+  },
+  "castle:cendre:low:loin": {
+   "file": "castle-cendre-low-loin.glb",
+   "height": 6.29,
+   "tris": 19206,
+   "blender": true
   }
  }
 }

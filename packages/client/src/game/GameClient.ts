@@ -8,6 +8,7 @@ import { audio } from '../audio/Audio';
 import { Entities } from '../render/Entities';
 import { forgetPools } from '../render/InstPool';
 import { Decal, Fx, SHOT_BOULDER } from '../render/Fx';
+import { Ambiance } from '../render/Ambiance';
 import { WeatherView } from '../render/Weather';
 import { Birds } from '../render/Sky';
 import { PropsView } from '../render/Props';
@@ -18,6 +19,7 @@ import { ACTION_LABELS, keys, settings, type Action } from '../settings';
 import { banner, progress, saveProgress, toast, ui } from '../state.svelte';
 import { addBonusStars, consumeItem, spellText } from '../meta';
 import { PROLOGUE, STORY } from '../story/dialogs';
+import { dire, taire } from '../story/repliques';
 import { Prologue } from './Prologue';
 import { drape } from '../render/drape';
 import { Interp } from './Interp';
@@ -106,6 +108,7 @@ export class GameClient {
   private bossSeen = new Set<number>();
   private tmpP = { x: 0, z: 0 };
   private weather: WeatherView;
+  private ambiance: Ambiance | null = null;
   /** volées d'oiseaux au-dessus de la carte (les deux vues) et la brume où leurs silhouettes se fondent */
   private birds: Birds;
   private birdHaze = new THREE.Color();
@@ -151,6 +154,7 @@ export class GameClient {
     this.fx = new Fx(r.scene);
     this.fx.setGround(this.world.ground);
     this.weather = new WeatherView(this.map.torches, this.world.heightAt);
+    if (settings.lights) r.scene.add((this.ambiance = new Ambiance(this.map.def.biome, this.world.trees)).group);
     r.scene.add(this.weather.group);
     this.birds = new Birds(this.birdHaze, settings.shadows);
     r.scene.add(this.birds.mesh);
@@ -230,11 +234,28 @@ export class GameClient {
       this.dialogPaused = false;
       if (!ui.paused) this.host.pause(false);
     }
+    this.saluer();
   }
+
+  /** niveau d'une tour dans le dernier état reçu (-1 : inconnue) */
+  private levelOf(id: number): number {
+    const s = this.interp.latest;
+    if (s) for (let i = 0; i < s.tCount; i++) if (s.tId[i] === id) return s.tLevel[i];
+    return -1;
+  }
+
+  /** première réplique du héros, une fois la carte visible et les dialogues finis */
+  private saluer() {
+    if (this.salue || this.dialogPaused || ui.hud.state !== 0) return;
+    this.salue = true;
+    setTimeout(() => dire('debut'), 1600);
+  }
+  private salue = false;
 
   /** Fin de l'écran de chargement : la simulation locale repart (sauf dialogue ou pause en cours). */
   resumeAfterLoad() {
     if (this.host.local && !this.dialogPaused && !ui.paused) this.host.pause(false);
+    this.saluer();
   }
 
   setPaused(v: boolean) {
@@ -1044,6 +1065,7 @@ export class GameClient {
     // la pluie tombe autour de ce que l'on regarde : le centre de la vue, ou le héros vu de l'intérieur
     const inFp = r.fp.blend > 0.5;
     this.weather.update(dt, this.time, r.wx.rain, r.wx.night, inFp ? r.fp.x : r.cam.x, inFp ? r.fp.z : r.cam.z);
+    this.ambiance?.update(inFp ? r.fp.x : r.cam.x, inFp ? r.fp.z : r.cam.z, r.wx.rain, r.wx.night);
     // oiseaux : se posent la nuit et sous la pluie
     const fog = r.scene.fog as THREE.Fog | null;
     if (fog) this.birdHaze.copy(fog.color);
@@ -1339,9 +1361,11 @@ export class GameClient {
       const active = !from || (from[e.path] ?? 1) <= nextWave;
       if (!showWave || !active || (this.cfg.mode === 'story' && snap.wave >= snap.totalWaves)) { el.style.visibility = 'hidden'; return; }
       this.r.project(e.x, 1.5, e.z, this.proj);
-      const m = 48;
-      const x = Math.max(m, Math.min(this.r.width - m, this.proj.x));
-      const y = Math.max(m + 40, Math.min(this.r.height - m - 90, this.proj.y));
+      // entrée hors de l'écran : pas de crâne collé au bord, le bandeau du haut porte la même action
+      const m = 34, W = this.r.width, H = this.r.height;
+      if (this.proj.x < -m || this.proj.x > W + m || this.proj.y < 0 || this.proj.y > H + m) { el.style.visibility = 'hidden'; return; }
+      const x = Math.max(m, Math.min(W - m, this.proj.x));
+      const y = Math.max(m + 72, Math.min(H - m - 96, this.proj.y));
       el.style.transform = `translate(${x | 0}px, ${y | 0}px)`;
       el.style.visibility = 'visible';
     });
@@ -1919,6 +1943,7 @@ export class GameClient {
         }
         if (victim === this.you) {
           if (gold > 0) this.thieves.set(id, gold);
+          dire('voleur');
           banner('Au voleur !', gold > 0 ? `Un chapardeur vous a volé ${gold} or : rattrapez-le avant qu’il s’enfuie !` : 'Un chapardeur fouille vos coffres… vides. Il repart bredouille.', 3200);
           audio.play('leak', 0.8);
           if (i >= 0 && gold > 0) this.damageNumber(f.eX[i], 1.8, f.eZ[i], -gold, 'gold');
@@ -1934,6 +1959,7 @@ export class GameClient {
         fx.burst(x, 1, z, 26, 0xffd54f, 4, 0.12, 0.9, true, -3);
         for (let k = 0; k < 14; k++) fx.sparks.spawn(x, 1, z, (Math.random() - 0.5) * 3, 3 + Math.random() * 3, (Math.random() - 0.5) * 3, 0.9, 0.1, 0xffd54f);
         if (victim === this.you) {
+          dire('rattrape');
           toast(`Chapardeur rattrapé ! Il vous rend ${gold} or, bonus compris.`, 'good', 3200);
           this.damageNumber(x, 1.8, z, gold, 'gold');
           audio.play('sell');
@@ -1999,6 +2025,7 @@ export class GameClient {
         const [, dom, v] = ev;
         toast(`Kessin s’adapte : les ennemis résistent désormais ${dom ? 'à la magie' : 'aux armes'} (−${v} %), mais craignent ${dom ? 'les armes' : 'la magie'}. Variez vos dégâts !`, 'enemy', 5000);
         ui.hud.adaptFx++;
+        dire('adapte');
         break;
       }
       case Ev.Death: {
@@ -2023,6 +2050,7 @@ export class GameClient {
         this.r.shake(0.2);
         fx.ring(this.world.exit.x, this.world.exit.z, 4, 0xef4444, 0.8);
         toast(`−${ev[2]} vie${ev[2] > 1 ? 's' : ''} !`, 'danger', 1400);
+        if (ev[2] > 0) dire(ui.hud.lives <= 5 && ui.hud.maxLives > 5 ? 'peu' : 'fuite');
         break;
       case Ev.Build: {
         const sl = this.map.slots[ev[2]];
@@ -2048,6 +2076,7 @@ export class GameClient {
           fx.spiral(t.x, t.z, 1.4, 18, 0xfff59d, 1);
         }
         audio.play('upgrade');
+        if (ev[2] === this.you && this.levelOf(ev[1]) >= 2) dire('tour');
         if (ev[3] === this.you && ev[2] !== this.you) {
           const who = ui.hud.players.find((p) => p.id === ev[2]);
           toast(`${who?.name ?? 'Un allié'} améliore votre tour`, 'good', 2500);
@@ -2205,9 +2234,10 @@ export class GameClient {
         const sky = ls?.rain && ls.night ? 'Nuit pluvieuse : feux éteints, givre renforcé, archers myopes loin des torches'
           : ls?.rain ? 'Il pleut : les feux faiblissent, le givre est renforcé'
           : ls?.night ? 'La nuit tombe : les archers voient moins loin, sauf près des torches' : '';
-        banner(boss ? 'Le boss arrive !' : `Vague ${wave}${total}`, mut !== 255 && MUTATIONS[mut] ? `Mutation : ${MUTATIONS[mut].name} — ${MUTATIONS[mut].desc}` : sky);
+        banner(boss ? 'Le boss arrive !' : `Vague ${wave}${total}`, mut !== 255 && MUTATIONS[mut] ? `Mutation : ${MUTATIONS[mut].name}. ${MUTATIONS[mut].desc}` : sky);
         if (sky && mut !== 255 && MUTATIONS[mut]) toast(sky, 'info', 4000);
         audio.play(boss ? 'boss' : 'wave');
+        dire(boss ? 'boss' : ls?.night ? 'nuit' : ls?.rain ? 'pluie' : 'vague');
         if (this.cfg.mode === 'story' && ui.game) {
           const st = STORY[ui.game.level];
           const lines = st?.waves?.[wave];
@@ -2221,6 +2251,7 @@ export class GameClient {
           const unlocked = k >= 0 ? hudSkills()[k] : null;
           toast(`Votre héros passe niveau ${ev[2]} !${unlocked ? ` Nouvelle compétence : ${unlocked.name}` : ''}`, 'good', 3000);
           audio.play('levelup');
+          dire(unlocked && k === 2 ? 'ultime' : 'niveau');
         }
         const s = this.interp.latest!;
         const hi = s.heroIndex(ev[1]);
@@ -2254,6 +2285,7 @@ export class GameClient {
         const s = this.interp.latest;
         let x = i >= 0 ? f.eX[i] : 0, z = i >= 0 ? f.eZ[i] : 0;
         if (s) for (let k = 0; k < s.eCount; k++) if (s.eId[k] === ev[1]) { const p = this.map.paths[s.ePath[k]]; if (p) { p.at(s.eDist[k], s.eLane[k], this.tmpP); x = this.tmpP.x; z = this.tmpP.z; } break; }
+        dire('phase');
         this.bossEntrance(d?.name ?? 'Le boss se transforme !', d?.desc ?? '', x, z);
         this.r.shake(0.9);
         fx.burst(x, 1.5, z, 50, 0xff6e40, 6, 0.2, 1, true, 1);
@@ -2279,6 +2311,7 @@ export class GameClient {
       case Ev.HeroDeath:
         if (ev[1] === this.you) {
           toast(`Votre héros est tombé ! Retour dans ${HERO_RESPAWN_S} secondes.`, 'danger', 3000);
+          dire('chute');
         }
         break;
       case Ev.Item: {
@@ -2371,12 +2404,14 @@ export class GameClient {
   }
 
   dispose() {
+    taire();
     this.endPrologue();
     for (const d of this.disposers) d();
     this.host.dispose();
     const scene = this.r.scene;
     for (const obj of [this.world.group, this.ents.group, this.fx.group, this.weather.group, this.props.group, this.rangeRing, this.hoverRing, this.aimRing, this.focusRing, this.rallyFlag]) { scene.remove(obj); forgetPools(obj); }
     scene.remove(this.birds.mesh);
+    if (this.ambiance) { scene.remove(this.ambiance.group); this.ambiance.dispose(); }
     this.birds.dispose();
     scene.traverse(() => {});
     const disposeTree = (o: THREE.Object3D) => o.traverse((c) => {

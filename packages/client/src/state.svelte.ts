@@ -119,6 +119,10 @@ export const ui = $state({
   touch: typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
   /** infobulle de l'option armée du menu radial (affichée dans le tiroir au tactile) */
   radialTip: null as null | { title: string; text: string; cost?: number },
+  /** niveau visé par l'amélioration survolée (ou armée au tactile) : la fiche de tour montre ce qui change */
+  hoverLevel: -1,
+  /** réplique affichée au-dessus du héros (voir story/repliques.ts) ; `who` : 'heros' ou un personnage */
+  bark: null as null | { who: string; text: string; id: number },
   /** rejouer le prologue au prochain lancement du niveau 1 */
   replayPrologue: false,
   /** incrémenté quand une partie est créée : `app.game` n'est pas réactif, l'interface s'y abonne via ce compteur */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Fenetre from './Fenetre.svelte';
   import Ico from './Ico.svelte';
   import { DIFFICULTY_NAMES, MAPS, SURVIVAL_MAPS, type Difficulty } from '@dfend/shared';
   import { ui } from '../state.svelte';
@@ -16,12 +17,7 @@
   });
 </script>
 
-<div class="overlay-bg">
-  <div class="panel box">
-    <div class="head">
-      <h2><Ico k="trophy" fb={ICON.trophy} /> Classement survie</h2>
-      <button class="btn small" onclick={() => (ui.overlay = null)}>Fermer</button>
-    </div>
+<Fenetre titre="Classement de la survie" icone="trophy" fb={ICON.trophy} largeur="600px">
     <div class="seg">
       {#each SURVIVAL_MAPS as m}<button class:on={map === m} onclick={() => (map = m)}>{MAPS[m].name}</button>{/each}
     </div>
@@ -37,17 +33,13 @@
         <li class:podium={i < 3}><span class="rank">{i + 1}</span><span class="grow">{r.name}</span><b>vague {r.wave}</b><span class="d">{new Date(r.date).toLocaleDateString('fr-FR')}</span></li>
       {/each}
     </ol>
-  </div>
-</div>
+</Fenetre>
 
 <style>
-  .box { width: min(580px, 100%); max-height: 88vh; display: flex; flex-direction: column; gap: 10px; }
-  .head { display: flex; justify-content: space-between; align-items: center; }
-  h2 { margin: 0; font-size: 2em; display: flex; align-items: center; gap: 10px; }
   ol { list-style: none; margin: 6px 0 0; padding: 0; }
-  li { display: flex; gap: 12px; align-items: center; padding: 7px 4px; border-bottom: 1px solid rgba(43, 26, 18, 0.1); font-variant-numeric: tabular-nums; }
+  li { display: flex; gap: 12px; align-items: center; padding: 7px 4px; border-bottom: 1px solid rgba(48, 26, 8, 0.1); font-variant-numeric: tabular-nums; }
   li.podium { font-weight: 700; }
-  .rank { width: 32px; height: 32px; display: grid; place-items: center; background: var(--toon-cream); border: 2px solid var(--ink); font-family: var(--font-display); border-radius: 50%; }
+  .rank { width: 32px; height: 32px; display: grid; place-items: center; background: var(--toon-cream); border: 1.5px solid var(--line); font-family: var(--font-display); border-radius: 50%; }
   li.podium .rank { background: var(--toon-gold); }
   .d { color: var(--faint); font-size: 0.82em; }
   .muted { color: var(--muted); margin: 0; }

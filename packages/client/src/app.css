@@ -1,13 +1,11 @@
 /* =========================================================================
-   Interface en aplats aux coins arrondis, une ombre franche + une ombre douce.
-   La couleur porte l'information : or = argent, rouge = vies, une couleur par famille de tours.
-   ========================================================================= */
-/* =========================================================================
-   Direction « Coffre à jouets » : l'interface est peinte comme les modèles 3D.
-   Contour sombre épais, ombrage en 3 paliers (reflet / teinte / ombre), ombre portée
-   franche puis ombre colorée (jamais noire). Couleurs prises dans le décor.
-   Les écrans de récit (dialogues, carte de campagne, fin de chapitre) passent en
-   « Livre du conteur » avec la classe .paper : papier, encre et aquarelle.
+   Interface « Carnet d'aventure » : tout est fait de matières qu'on emporterait en voyage.
+   - à lire : une feuille de parchemin aux bords roussis ;
+   - en jeu : des étiquettes de papier, petites, qui laissent voir la carte ;
+   - à toucher : des planches de bois clair, des ronds de cuir cousu, des sceaux de cire.
+   Palette : parchemin, kraft, cuir, encre brune ; le miel pour l'action principale, la cire rouge
+   pour ce qui presse. Aucun aplat bleu : le bleu reste celui du blason de Samuel.
+   Les matières sont calculées par art/papier.py, les objets sculptés par art/interface.py.
    ========================================================================= */
 /* police des titres : Lilita One corrigée et renommée (voir src/fonts/README.md) */
 @font-face {
@@ -20,36 +18,46 @@
 }
 
 :root {
-  /* encre : contour de tous les éléments */
-  --ink: #2b1a12;
-  --ink-soft: rgba(43, 26, 18, 0.16);
-  /* surfaces (crème peint) */
-  --panel: #fff1d2;
-  --panel-hi: #fffaf0;
-  --panel-lo: #ecd3a3;
-  --raised: #fbe6bd;
-  --raised-2: #f6d9a0;
-  --sunken: #f1dcb0;
-  --line: #2b1a12;
-  --edge: #2b1a12;
+  /* encre brune des textes et des traits */
+  --ink: #3a2412;
+  --ink-soft: rgba(110, 66, 24, 0.18);
+  /* parchemin */
+  --panel: #f1dfb6;
+  --panel-hi: #fbf0d5;
+  --panel-lo: #dcc08c;
+  --raised: #f4e2b8;
+  --raised-2: #e8cf9a;
+  --sunken: #e3cb98;
+  /* trait d'encre des pièces posées sur le papier, et tranche de bois */
+  --line: #b08850;
+  --lip: #8a5c2c;
+  --edge: var(--line);
+  /* cuir sombre : petites plaques posées sur la scène (prix, niveaux) */
+  --cuir: #4e3018;
+  --plaque: linear-gradient(180deg, #6d4524, #4a2c15);
+  --plaque-bord: rgba(246, 220, 164, 0.75);
+  /* fond des portraits : page de bestiaire */
+  --page: radial-gradient(circle at 50% 28%, #fbeecb, #dfc08a 70%, #b98d53);
+  --cadre: 0 0 0 2.5px #7a4c22, 0 0 0 4px #d9b273;
+  --etiquette: url('/ui/etiquette.webp');
   /* texte */
-  --text: #2b1a12;
-  --muted: #6b4e33;
-  --faint: #806347;
-  --on-dark: #fff8ea;
-  /* sens : --x pour le texte (lisible sur crème), --x-fill pour les aplats */
-  --gold: #925900;
-  --gold-fill: #ffc53a;
-  --gold-hi: #ffe07a;
-  --gold-lo: #e39d1e;
-  --gold-ink: #2b1a12;
-  --life: #e5493c;
-  --bad: #b8261b;
-  --good: #2f7d18;
-  --good-fill: #6dbe45;
-  --xp: #3f7ee0;
-  --magic: #6a3fbf;
-  --blue: #3f7ee0;
+  --text: #3a2412;
+  --muted: #694a2b;
+  --faint: #7d5f3e;
+  --on-dark: #fdf0d2;
+  /* sens : --x pour le texte (lisible sur parchemin), --x-fill pour les aplats */
+  --gold: #8a4f00;
+  --gold-fill: #f2b840;
+  --gold-hi: #ffe2a0;
+  --gold-lo: #c97f1c;
+  --gold-ink: #432307;
+  --life: #c92f2a;
+  --bad: #a3231c;
+  --good: #3f6d16;
+  --good-fill: #86b04a;
+  --xp: #f2b840;
+  --magic: #6d3f7c;
+  --blue: #a85a16;
   /* familles de tours */
   --f-arch: #6dbe45;
   --f-bar: #4a90c2;
@@ -58,23 +66,21 @@
   --f-mine: #d9a92a;
   --f-camp: #c95b45;
   /* forme */
-  --r: 18px;
-  --r-sm: 13px;
-  --r-xs: 8px;
-  --bw: 3px;
-  --hue-shadow: rgba(70, 30, 80, 0.24);
-  --shadow: 0 4px 0 var(--ink), 0 9px 16px rgba(43, 26, 18, 0.22);
-  --shadow-sm: 0 3px 0 var(--ink), 0 6px 10px rgba(43, 26, 18, 0.18);
-  --rim: inset 0 3px 0 rgba(255, 255, 255, 0.6);
-  --drop: drop-shadow(0 4px 0 var(--ink));
-  --drop-sm: drop-shadow(0 2px 0 var(--ink));
-  /* les 3 paliers d'ombrage */
-  /* bandes en pixels : reflet fin en haut, ombre fine en bas, quelle que soit la hauteur */
-  --toon-cream: linear-gradient(180deg, var(--panel-hi) 0 5px, var(--panel) 5px calc(100% - 6px), var(--panel-lo) calc(100% - 6px) 100%);
-  --toon-gold: linear-gradient(180deg, var(--gold-hi) 0 5px, var(--gold-fill) 5px calc(100% - 6px), var(--gold-lo) calc(100% - 6px) 100%);
-  --toon-red: linear-gradient(180deg, #ff7a6a 0 5px, #e5493c 5px calc(100% - 6px), #b42d24 calc(100% - 6px) 100%);
-  --toon-blue: linear-gradient(180deg, #78acf7 0 5px, #3f7ee0 5px calc(100% - 6px), #2b5db2 calc(100% - 6px) 100%);
-  --toon-green: linear-gradient(180deg, #9ad86e 0 5px, #5fae3a 5px calc(100% - 6px), #3f8a24 calc(100% - 6px) 100%);
+  --r: 20px;
+  --r-sm: 14px;
+  --r-xs: 9px;
+  --bw: 2px;
+  --hue-shadow: rgba(58, 32, 10, 0.4);
+  --shadow: 0 10px 24px rgba(48, 26, 8, 0.42), 0 2px 5px rgba(48, 26, 8, 0.28);
+  --shadow-sm: 0 3px 7px rgba(48, 26, 8, 0.38);
+  --rim: inset 0 1.5px 0 rgba(255, 248, 224, 0.65);
+  --drop: drop-shadow(0 4px 5px rgba(48, 26, 8, 0.42));
+  --drop-sm: drop-shadow(0 2px 3px rgba(48, 26, 8, 0.42));
+  /* teintes des pièces peintes : à peine modelées, comme du bois poncé */
+  --toon-cream: linear-gradient(180deg, #fbf0d3, #ecd6a6);
+  --toon-gold: linear-gradient(180deg, #ffd777, #e8a435);
+  --toon-red: linear-gradient(180deg, #db4a3a, #a92a22);
+  --toon-green: linear-gradient(180deg, #9cc262, #5f8b38);
   /* marges de sécurité (encoche, barre système) */
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -96,7 +102,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #2b1a12;
+  background: #c9a468 url('/ui/kraft.webp');
   font-family: var(--font-ui);
   font-weight: 600;
   font-synthesis: none;
@@ -133,28 +139,58 @@ button { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
 
 /* texte posé directement sur la scène 3D : blanc cerné d'encre */
-.outlined { color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.outlined { color: #fff6df; text-shadow: 0 1px 2px var(--ink), 0 0 6px rgba(48, 26, 8, 0.8); }
 
-/* ---------- Panneaux ----------
-   Bloc crème cerné d'encre, reflet en haut, ombre en bas ; bandeau d'accent optionnel (--accent). */
+/* ---------- Feuilles ----------
+   Parchemin aux bords irréguliers et roussis (image à neuf cases, ombre comprise). */
 .panel, .wood {
+  --bf: 22px;
   pointer-events: auto;
   color: var(--text);
-  border: var(--bw) solid var(--ink);
-  border-radius: var(--r);
-  padding: 16px 18px;
-  background: var(--panel);
-  box-shadow: inset 0 5px 0 var(--accent, rgba(255, 255, 255, 0.7)), var(--shadow);
+  border: var(--bf) solid transparent;
+  border-image: url('/ui/feuille.webp') 96 / calc(var(--bf) + 15px) / 13px round;
+  border-radius: 0;
+  padding: 2px 4px;
+  background: #f0ddb2 url('/ui/papier.webp') padding-box;
 }
-/* carte posée dans un panneau : aplat clair, contour, sans dégradé */
-.card-flat { background: var(--panel-hi); border: 2.5px solid var(--ink); border-radius: var(--r-sm); box-shadow: 0 3px 0 var(--ink); }
+/* petite fiche : même papier, bords plus fins */
+.panel.fiche { --bf: 11px; border-image: url('/ui/etiquette.webp') 60 fill / 24px / 8px stretch; background: none; padding: 3px 7px; }
+/* carte posée sur une feuille */
+.card-flat { background: var(--panel-hi); border: 1.5px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 4px rgba(90, 50, 20, 0.2); }
 .wood { padding: 0; }
-.panel.raised { background: var(--raised); }
+.panel.raised { background-color: var(--raised); }
 
-/* ---------- Boutons : blocs de bois peint ---------- */
+/* étiquette de papier : tout ce qui flotte au-dessus de la carte pendant la partie */
+.verre { background: none; color: var(--ink); border: 0 solid transparent; border-image: var(--etiquette) 60 fill / 20px 24px / 8px 9px stretch; }
+
+/* ---------- Fenêtres (Fenetre.svelte) : même en-tête partout, retour toujours en haut à gauche ---------- */
+.fen { width: min(var(--fw, 760px), 100%); max-height: 100%; display: flex; flex-direction: column; padding: 0; animation: ouvre 0.22s cubic-bezier(0.2, 1.2, 0.4, 1); }
+/* le titre est écrit sur la feuille, souligné à la plume */
+.fen > .tete { flex: none; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 2px 8px 14px 2px; color: var(--ink); background: url('/ui/trait.webp') 50% 100% / 100% 13px no-repeat; position: relative; z-index: 2; }
+.fen > .tete h2 { margin: 0; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 1.85em; line-height: 1; color: var(--ink); }
+.fen > .tete h2 .icon { width: 46px; height: 46px; margin: -8px 0; vertical-align: 0; }
+.fen > .corps { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 14px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; scrollbar-color: #a87b42 transparent; }
+.fen > .pied { flex: none; padding: 13px 10px 4px; background: url('/ui/trait.webp') 50% 0 / 100% 10px no-repeat; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+@keyframes ouvre { from { transform: translateY(14px) scale(0.96); opacity: 0; } }
+
+/* rond de cuir cousu : retour, fermer, réglages… */
+.rond { flex: none; position: relative; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; cursor: pointer; pointer-events: auto; color: #fff3d6; background: url('/ui/cuir.webp') center / 108% no-repeat; transition: transform 0.1s, filter 0.12s; touch-action: manipulation; }
+.rond .icon { width: 21px; height: 21px; stroke-width: 3; vertical-align: 0; filter: drop-shadow(0 1.5px 1px rgba(58, 28, 6, 0.85)); }
+.rond:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+.rond:active:not(:disabled) { transform: translateY(1px) scale(0.95); }
+.rond.sombre { background-image: url('/ui/cuir-sombre.webp'); }
+.rond.or { background-image: url('/ui/sceau-ocre.webp'); color: #fff; }
+
+/* bourse d'étoiles, d'or, de points : une étiquette épinglée à droite du titre */
+.bourse { display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 15px 0 6px; border: 0 solid transparent; border-image: url('/ui/etiquette-kraft.webp') 60 fill / 17px 20px / 7px 8px stretch; color: var(--ink); font-family: var(--font-display); font-size: 1.3em; line-height: 1; font-variant-numeric: tabular-nums; }
+.bourse .icon { width: 34px; height: 34px; margin: 0; vertical-align: 0; }
+.bourse small { font-family: var(--font-ui); font-weight: 800; font-size: 0.6em; opacity: 0.85; }
+
+/* ---------- Boutons : planches de bois ---------- */
 .btn {
-  --bbg: var(--toon-cream);
+  --planche: url('/ui/bouton-clair.webp');
   --bfg: var(--text);
+  --bb: 14px;
   position: relative;
   pointer-events: auto;
   cursor: pointer;
@@ -162,40 +198,38 @@ button { font: inherit; color: inherit; }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: var(--bw) solid var(--ink);
-  border-radius: var(--r-sm);
-  padding: 8px 18px;
+  border: 0 solid transparent;
+  border-image: var(--planche) 34 38 fill / 16px 18px / 4px 5px stretch;
+  background: none;
+  min-height: 42px;
+  padding: 8px 18px 12px;
   font-weight: 900;
   color: var(--bfg);
-  background: var(--bbg);
-  box-shadow: var(--rim), var(--shadow-sm);
-  transition: transform 0.08s, box-shadow 0.08s, filter 0.12s;
+  transition: transform 0.08s, filter 0.12s;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.btn:hover:not(:disabled) { filter: brightness(1.06) saturate(1.08); }
-.btn:active:not(:disabled) { transform: translateY(3px); box-shadow: var(--rim), 0 0 0 var(--ink); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn.gold { --bbg: var(--toon-gold); --bfg: var(--ink); }
-.btn.red { --bbg: var(--toon-red); --bfg: #fff; }
-.btn.green { --bbg: var(--toon-green); --bfg: #fff; }
-.btn.blue { --bbg: var(--toon-blue); --bfg: #fff; }
-.btn.red, .btn.green, .btn.blue { text-shadow: 0 2px 0 rgba(43, 26, 18, 0.55); }
-.btn.ghost { --bbg: transparent; border-color: transparent; box-shadow: none; }
-.btn.ghost:hover:not(:disabled) { --bbg: var(--ink-soft); filter: none; }
-.btn.ghost:active:not(:disabled) { box-shadow: none; transform: translateY(1px); }
-.btn.big { font-family: var(--font-logo); font-weight: 400; font-size: 1.45em; padding: 10px 26px; border-radius: var(--r); }
-.btn.small { padding: 5px 11px; font-size: 0.88em; border-radius: var(--r-xs); box-shadow: var(--rim), 0 2px 0 var(--ink); }
+.btn:hover:not(:disabled) { filter: brightness(1.06) saturate(1.05); }
+.btn:active:not(:disabled) { transform: translateY(2px); filter: brightness(0.94); }
+.btn:disabled { filter: grayscale(0.6) opacity(0.6); cursor: not-allowed; }
+.btn.gold { --planche: url('/ui/bouton-or.webp'); --bfg: var(--gold-ink); }
+.btn.red { --planche: url('/ui/bouton-rouge.webp'); --bfg: #fff3e0; }
+.btn.green { --planche: url('/ui/bouton-vert.webp'); --bfg: #fff; }
+.btn.red, .btn.green { text-shadow: 0 1px 2px rgba(58, 18, 6, 0.75); }
+.btn.gold, .btn:not(.red, .green, .ghost) { text-shadow: 0 1px 0 rgba(255, 246, 214, 0.65); }
+.btn.ghost { border-image: none; }
+.btn.ghost:hover:not(:disabled) { background: var(--ink-soft); border-radius: 10px; filter: none; }
+.btn.big { font-family: var(--font-logo); font-weight: 400; font-size: 1.55em; min-height: 62px; padding: 10px 26px 17px; border-image-width: 24px 26px; }
+.btn.small { min-height: 34px; padding: 4px 13px 8px; font-size: 0.88em; border-image-width: 12px 14px; }
 .btn .icon { width: 1.2em; height: 1.2em; }
+.btn .icon.ico3d { width: 1.6em; height: 1.6em; margin: -0.25em 0; }
 
-/* sélecteur (onglets, difficulté…) : des touches séparées, celle choisie est dorée et enfoncée */
-.seg { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 3px; }
-.seg > button { flex: 1; cursor: pointer; border: 2.5px solid var(--ink); border-radius: 99px; padding: 6px 12px; font-weight: 900; font-size: 0.9em; background: var(--panel-hi); color: var(--text);
-  box-shadow: 0 3px 0 var(--ink); transition: transform 0.08s, box-shadow 0.08s; white-space: nowrap; }
-.seg > button:hover:not(:disabled):not(.on) { background: #fff; }
-.seg > button.on { background: var(--gold-fill); transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
-.seg > button:disabled { color: var(--faint); background: #e6d5b3; border-style: dashed; box-shadow: none; transform: translateY(2px); cursor: not-allowed; }
-.seg > button.on:disabled { background: var(--raised-2); color: var(--muted); }
+/* sélecteur (difficulté, qualité…) : la planchette choisie est posée sur la glissière */
+.seg { display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(122, 76, 34, 0.2); box-shadow: inset 0 1.5px 4px rgba(80, 44, 14, 0.38); }
+.seg > button { flex: 1; cursor: pointer; border: 0 solid transparent; padding: 6px 12px 9px; min-height: 36px; font-weight: 900; font-size: 0.92em; background: transparent; color: var(--muted); transition: color 0.12s; white-space: nowrap; }
+.seg > button:hover:not(:disabled):not(.on) { color: var(--text); background: rgba(255, 246, 220, 0.4); border-radius: 9px; }
+.seg > button.on { color: var(--gold-ink); border-image: url('/ui/bouton-or.webp') 34 38 fill / 13px 15px / 3px 4px stretch; }
+.seg > button:disabled { color: var(--faint); opacity: 0.65; cursor: not-allowed; }
 
 /* ---------- Champs ---------- */
 input[type='text'], select {
@@ -204,15 +238,20 @@ input[type='text'], select {
   font-weight: 800;
   padding: 8px 12px;
   border-radius: var(--r-sm);
-  border: var(--bw) solid var(--ink);
+  border: 1.5px solid var(--line);
   background: var(--panel-hi);
   color: var(--text);
   outline: none;
-  box-shadow: inset 0 3px 0 rgba(43, 26, 18, 0.12);
+  box-shadow: inset 0 2px 4px rgba(90, 50, 20, 0.18);
 }
 input[type='text']::placeholder { color: var(--faint); }
-input[type='text']:focus, select:focus { border-color: var(--blue); box-shadow: inset 0 3px 0 rgba(43, 26, 18, 0.12), 0 0 0 3px rgba(63, 126, 224, 0.35); }
-input[type='range'] { pointer-events: auto; accent-color: var(--blue); width: 100%; }
+input[type='text']:focus, select:focus { border-color: var(--blue); box-shadow: inset 0 2px 4px rgba(90, 50, 20, 0.14), 0 0 0 3px rgba(168, 90, 22, 0.35); }
+/* curseur : un trait gravé dans le bois, un rond de cuir à faire glisser */
+input[type='range'] { pointer-events: auto; appearance: none; -webkit-appearance: none; width: 100%; height: 30px; margin: 0; background: none; cursor: pointer; }
+input[type='range']::-webkit-slider-runnable-track { height: 10px; border-radius: 99px; background: rgba(122, 76, 34, 0.28); box-shadow: inset 0 1.5px 3px rgba(70, 36, 10, 0.5); }
+input[type='range']::-moz-range-track { height: 10px; border-radius: 99px; background: rgba(122, 76, 34, 0.28); box-shadow: inset 0 1.5px 3px rgba(70, 36, 10, 0.5); }
+input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 32px; height: 32px; margin-top: -11px; border: 0; background: url('/ui/cuir.webp') center / 108% no-repeat; }
+input[type='range']::-moz-range-thumb { width: 32px; height: 32px; border: 0; background: url('/ui/cuir.webp') center / 108% no-repeat; }
 input[type='checkbox'] { pointer-events: auto; accent-color: var(--blue); width: 20px; height: 20px; flex: none; }
 
 /* ---------- Papier du conteur (dialogues, carte de campagne, fin de chapitre) ---------- */
@@ -221,37 +260,23 @@ input[type='checkbox'] { pointer-events: auto; accent-color: var(--blue); width:
   --raised: #efe1bd;
   --raised-2: #e6d3a8;
   --sunken: #ead9b2;
-  --text: #2d2416;
-  --muted: #5e4a2e;
-  --faint: #7a6444;
-  --ink: #2d2416;
+  --text: #3a2412;
+  --muted: #694a2b;
+  --faint: #7d5f3e;
   --gold: #8a5300;
   --bad: #9b2b24;
   --wax: #a8322b;
   --font-display: var(--font-story);
 }
-.paper .panel, .panel.paper {
-  border: 1.5px solid rgba(45, 36, 22, 0.7);
-  border-radius: 4px;
-  background:
-    radial-gradient(circle at 18% 22%, rgba(170, 130, 70, 0.1) 0 2px, transparent 3px) 0 0 / 37px 41px,
-    radial-gradient(circle at 72% 64%, rgba(170, 130, 70, 0.09) 0 1.5px, transparent 3px) 0 0 / 53px 47px,
-    radial-gradient(ellipse at 50% 35%, #fbf4e2 0%, #f3e7c9 70%, #e8d6ac 100%);
-  box-shadow: inset 0 0 0 6px transparent, inset 0 0 0 7px rgba(45, 36, 22, 0.35), 0 1px 0 rgba(80, 55, 20, 0.35), 0 14px 30px rgba(40, 25, 5, 0.38);
-}
 .paper h1, .paper h2, .paper h3 { font-family: var(--font-story); font-weight: 400; }
 .paper .eyebrow, .paper .sc { font-family: var(--font-story-sc); font-weight: 400; letter-spacing: 0.1em; text-transform: none; font-size: 15px; color: var(--muted); }
-.paper .btn:not(.gold):not(.red) { --bbg: rgba(255, 250, 236, 0.55); border-width: 2px; box-shadow: none; font-weight: 800; }
-.paper .btn:not(.gold):not(.red):hover:not(:disabled) { --bbg: rgba(255, 250, 236, 0.95); }
-.paper .btn.ghost { border-color: transparent; --bbg: transparent; }
-.paper .chip { border: 1.5px solid var(--ink); color: var(--text); }
 
 /* ---------- Fond des fenêtres ---------- */
 .overlay-bg {
   position: fixed;
   inset: 0;
   pointer-events: auto;
-  background: rgba(43, 26, 18, 0.5);
+  background: radial-gradient(ellipse at 50% 40%, rgba(66, 38, 14, 0.42), rgba(32, 17, 5, 0.78));
   display: flex;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -277,7 +302,7 @@ input[type='checkbox'] { pointer-events: auto; accent-color: var(--blue); width:
 .col { display: flex; flex-direction: column; gap: 10px; }
 .grow { flex: 1; }
 .center { text-align: center; }
-.eyebrow { font-size: 12px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.eyebrow { font-size: 13px; font-weight: 800; color: var(--muted); }
 
 .chip, .tag {
   display: inline-flex;
@@ -285,22 +310,20 @@ input[type='checkbox'] { pointer-events: auto; accent-color: var(--blue); width:
   gap: 6px;
   padding: 2px 9px;
   border-radius: 99px;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--line);
   background: var(--panel-hi);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 900;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .kbd {
   display: inline-block;
   min-width: 1.6em;
   padding: 0 4px;
-  background: var(--panel-hi);
-  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #fffdf6, #e9d9b6);
+  border: 0;
   border-radius: 6px;
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: 0 0 0 1px rgba(80, 46, 16, 0.6), 0 2px 0 rgba(80, 46, 16, 0.75);
   color: var(--ink);
   font-size: max(11px, 0.72em);
   font-weight: 900;
@@ -329,7 +352,7 @@ input[type='checkbox'] { pointer-events: auto; accent-color: var(--blue); width:
   font-family: var(--font-display);
   font-size: 17px;
   color: #fff;
-  -webkit-text-stroke: 3px #2b1a12;
+  -webkit-text-stroke: 3px #3a2412;
   paint-order: stroke fill;
   transform: translate(-50%, -50%);
   opacity: 0;
@@ -353,6 +376,9 @@ input[type='checkbox'] { pointer-events: auto; accent-color: var(--blue); width:
 
 @media (max-width: 720px) {
   html, body { font-size: calc(14px * var(--scale)); }
-  .panel { padding: 12px 14px; }
-  :root { --bw: 2.5px; }
+  .panel { --bf: 15px; }
+  .fen > .tete { min-height: 54px; gap: 8px; padding: 0 4px 13px 0; }
+  .fen > .tete h2 { font-size: 1.45em; }
+  .fen > .corps { padding: 13px 6px 12px; }
+  .fen > .pied { padding: 12px 4px 2px; }
 }

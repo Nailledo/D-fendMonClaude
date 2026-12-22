@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { ENEMIES, HERO_IDS, type Biome } from '@dfend/shared';
+import { tuning } from '../settings';
 
 /**
  * Bibliothèque de modèles importés (GLB cuits par `pnpm models:bake`).
@@ -43,7 +44,8 @@ export const K = {
   weapon: (kind: number | string) => `weapon:${kind}`,
   /** emplacement de tour ; un biome peut avoir le sien (`slot:cendre:0`) */
   slot: (locked: boolean, biome?: Biome) => `slot:${biome ? biome + ':' : ''}${locked ? 1 : 0}`,
-  castle: (biome: Biome, low: boolean) => `castle:${biome}${low ? ':low' : ''}`,
+  /** `low` : château bas (sortie vers la caméra) ; `far` : version allégée, sculptée pour la vue de jeu */
+  castle: (biome: Biome, low: boolean, far = false) => `castle:${biome}${low ? ':low' : ''}${far ? ':loin' : ''}`,
   prop: (id: string) => `prop:${id}`,
   portcullis: 'castle:portcullis',
   flag: 'castle:flag',
@@ -233,7 +235,7 @@ export async function ensureModels(keys: Iterable<string>, onProgress?: (done: n
         .loadAsync(BASE + meta.file)
         .then((g) => {
           const lm = adopt(g, meta);
-          if (lm) loaded.set(key, lm);
+          if (lm) { lm.geo.name = key; loaded.set(key, lm); }
         })
         .catch((e) => console.warn(`Modèle ${key} (${meta.file}) non chargé :`, e))
         .finally(() => pending.delete(key));
@@ -249,10 +251,12 @@ export async function ensureModels(keys: Iterable<string>, onProgress?: (done: n
 /** proportion de triangles gardés par niveau de détail (0 = modèle complet) */
 // le dernier niveau ne sert qu'aux ombres portées (voir InstPool)
 const LOD_RATIOS = [1, 0.45, 0.2, 0.08];
+/** arbres : ils partent de peu de triangles et occupent beaucoup d'écran ; plus bas que ça, leurs facettes se voient */
+const LOD_RATIOS_TREE = [1, 0.5, 0.27, 0.05];
 /** Personnages : très nombreux et petits à l'écran, donc plus allégés vus de loin. */
-const LOD_RATIOS_UNIT = [1, 0.4, 0.1, 0.05];
-/** le château est unique et immense à l'écran : ses tuiles se fripent si on simplifie trop tôt */
-const LOD_RATIOS_CASTLE = [1, 0.6, 0.25, 0.08];
+const LOD_RATIOS_UNIT = [1, 0.4, 0.085, 0.045];
+/** le château est toujours dessiné en entier (voir `castleKey`) : les niveaux allégés ne servent qu'à son ombre */
+const LOD_RATIOS_CASTLE = [1, 0.4, 0.1, 0.08];
 const LOD_ERRORS = [0, 0.012, 0.035, 0.08];
 let simplifierReady: Promise<boolean> | null = null;
 function simplifier() {
@@ -263,20 +267,25 @@ function simplifier() {
  * Niveaux de détail d'une géométrie indexée : même tampon de sommets (couleurs, parties animées, UV),
  * seul l'index change. Rangés dans `geo.userData.lods` (le premier est l'index d'origine).
  */
-export function makeLods(geo: THREE.BufferGeometry, ratios = LOD_RATIOS) {
+export function makeLods(geo: THREE.BufferGeometry, ratios = LOD_RATIOS, soigne = ratios === LOD_RATIOS_TREE) {
   if (geo.userData.lods || !geo.index) return;
   const pos = geo.attributes.position;
   const src = geo.index.array;
   const idx = src instanceof Uint32Array ? src : new Uint32Array(src);
   const flat = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) { flat[i * 3] = pos.getX(i); flat[i * 3 + 1] = pos.getY(i); flat[i * 3 + 2] = pos.getZ(i); }
+  // les normales comptent dans l'erreur : les arêtes franches et les arrondis gardent leur ombrage
+  const nor = geo.attributes.normal, nrm = new Float32Array(pos.count * 3);
+  if (nor) for (let i = 0; i < pos.count; i++) { nrm[i * 3] = nor.getX(i); nrm[i * 3 + 1] = nor.getY(i); nrm[i * 3 + 2] = nor.getZ(i); }
   const lods: THREE.BufferAttribute[] = [geo.index];
   let prev = idx;
   for (let l = 1; l < ratios.length; l++) {
     // sous ~300 triangles, simplifier n'apporte rien et abîme la silhouette
     if (idx.length / 3 < 300) { lods.push(lods[l - 1]); continue; }
     const target = Math.max(3 * 60, Math.floor((idx.length * ratios[l]) / 3) * 3);
-    const [out, n] = MeshoptSimplifier.simplify(idx, flat, 3, target, LOD_ERRORS[l]);
+    const [out, n] = l < 3 && nor && soigne
+      ? MeshoptSimplifier.simplifyWithAttributes(idx, flat, 3, nrm, 3, [0.35, 0.35, 0.35], null, target, LOD_ERRORS[l] * 1.5)
+      : MeshoptSimplifier.simplify(idx, flat, 3, target, LOD_ERRORS[l]);
     const arr = n > 0 && out.length < prev.length * 0.92 ? out : prev;
     const attr = arr === prev ? lods[l - 1] : new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(arr) : arr, 1);
     lods.push(attr);
@@ -285,10 +294,21 @@ export function makeLods(geo: THREE.BufferGeometry, ratios = LOD_RATIOS) {
   geo.userData.lods = lods;
 }
 
+/** Copie d'un modèle fixe avec l'index allégé (mêmes sommets), pour les qualités basse et moyenne ; sinon le modèle lui-même. */
+export function lighter(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const index = (geo.userData.lods as THREE.BufferAttribute[] | undefined)?.[1];
+  if (!index || index === geo.index || tuning().lodBias > 1) return geo;
+  const g = new THREE.BufferGeometry();
+  g.name = geo.name;
+  for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]);
+  g.setIndex(index);
+  return g;
+}
+
 /** Prépare les niveaux de détail des modèles chargés (par lots, pour ne pas figer l'écran de chargement). */
 export async function buildLods(keys: Iterable<string>, onProgress?: (done: number, total: number) => void) {
   if (!(await simplifier())) return;
-  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero):/.test(k) ? LOD_RATIOS_UNIT : k.startsWith('castle:') ? LOD_RATIOS_CASTLE : LOD_RATIOS }))
+  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero):/.test(k) ? LOD_RATIOS_UNIT : k.startsWith('castle:') ? LOD_RATIOS_CASTLE : /^decor:\w+:(chene|sapin|saule|arbre)/.test(k) ? LOD_RATIOS_TREE : LOD_RATIOS }))
     .filter((m): m is { geo: THREE.BufferGeometry; ratios: number[] } => !!m.geo && !m.geo.userData.lods);
   let t0 = performance.now();
   for (let i = 0; i < list.length; i++) {
@@ -318,6 +338,12 @@ export function geoFor(key: string, fallback: () => THREE.BufferGeometry): { geo
   return m ? { geo: m.geo, map: m.map } : { geo: fallback(), map: null };
 }
 
+/** château de la partie : complet en qualité haute, sinon sa version allégée. `pres` (accueil, vu du sol) : complet dès la qualité moyenne. */
+export function castleKey(biome: Biome, low: boolean, pres = false): string {
+  const far = K.castle(biome, low, true);
+  return tuning().lodBias <= (pres ? 0.6 : 1) && manifest?.[far] ? far : K.castle(biome, low);
+}
+
 /** Toutes les clés utiles à une partie sur un biome donné. */
 export function gameModelKeys(biome: Biome, enemyIds: string[], heroIds: string[]): string[] {
   const keys: string[] = [];
@@ -326,7 +352,7 @@ export function gameModelKeys(biome: Biome, enemyIds: string[], heroIds: string[
   for (let k = 0; k < 8; k++) keys.push(K.soldier(k));
   for (let f = 0; f < 4; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
   for (const k of ['1', '2', '3', '3b', '4', '5', '6', '7']) keys.push(K.weapon(k));
-  keys.push(K.slot(false), K.slot(true), K.slot(false, biome), K.slot(true, biome), K.portcullis, K.flag, K.castle(biome, false), K.castle(biome, true));
+  keys.push(K.slot(false), K.slot(true), K.slot(false, biome), K.slot(true, biome), K.portcullis, K.flag, ...[false, true].map((low) => castleKey(biome, low)));
   if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith('prop:')) keys.push(k);
   if (manifest?.[K.spawn(biome)]?.blender) keys.push(K.spawn(biome));
   if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith(`decor:${biome}:`)) keys.push(k);

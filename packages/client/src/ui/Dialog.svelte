@@ -1,7 +1,6 @@
 <script lang="ts">
   import { app } from '../app';
   import { keyLabel, keys } from '../settings';
-  import { HEROES } from '@dfend/shared';
   import { heroName, ui } from '../state.svelte';
   import { SPEAKERS } from '../story/dialogs';
 
@@ -9,58 +8,65 @@
   const line = $derived(d.lines[d.i]);
   // le héros de l'histoire, c'est vous : votre pseudo, votre personnage
   const me = $derived(line.who === 'samuel');
-  const sp = $derived(me ? { name: heroName(), color: '#' + HEROES[ui.hero].color.toString(16).padStart(6, '0') } : SPEAKERS[line.who]);
+  const sp = $derived(me ? { name: heroName() } : SPEAKERS[line.who]);
   const portrait = $derived(ui.portraits[me ? ui.hero : line.who]);
   const text = $derived(line.text.replace(/\bSamuel\b/g, heroName()));
 </script>
 
 <div class="dlg ui" role="button" tabindex="0" onclick={() => app.game?.nextDialog()} onkeydown={() => {}}>
-  <div class="box panel paper" class:right={line.who === 'kessin' || line.who === 'grolbak' || line.who === 'vasiere'}>
-    <div class="por" style="--c:{sp.color}">
-      {#if portrait}<img src={portrait} alt={sp.name} />{:else}<span>{sp.name[0]}</span>{/if}
-    </div>
-    <div class="txt">
-      <b style="--c:{sp.color}">{sp.name}</b>
+  <div class="box" class:right={line.who === 'kessin' || line.who === 'grolbak' || line.who === 'vasiere'}>
+    <!-- le personnage sort du cadre, sa plaque de nom à ses pieds -->
+    {#key line.who}
+      <div class="por">{#if portrait}<img src={portrait} alt="" />{:else}<span>{sp.name[0]}</span>{/if}</div>
+    {/key}
+    <div class="txt panel paper">
+      <b class="nom">{sp.name}</b>
       {#key d.i}<p>{text}</p>{/key}
       <div class="foot">
-        <span>{d.i + 1} / {d.lines.length}</span>
-        {#if ui.touch}<span>Touchez pour tourner la page</span>
-        {:else}<span>Clic ou <span class="kbd">{keyLabel(keys.wave)}</span> pour continuer · <span class="kbd">{keyLabel(keys.menu)}</span> pour passer</span>{/if}
+        <span class="pts" aria-label="{d.i + 1} sur {d.lines.length}">{#each d.lines as _, k}<i class:on={k <= d.i}></i>{/each}</span>
+        <button class="btn small ghost" onclick={(e) => { e.stopPropagation(); app.game?.dialogDone(); }}>Passer{#if !ui.touch}<span class="kbd">{keyLabel(keys.menu)}</span>{/if}</button>
+        <span class="suite">Suite{#if !ui.touch}<span class="kbd">{keyLabel(keys.wave)}</span>{/if}</span>
       </div>
     </div>
   </div>
 </div>
 
 <style>
-  .dlg { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 16px calc(172px + var(--sab)); background: linear-gradient(180deg, rgba(43, 26, 18, 0) 40%, rgba(43, 26, 18, 0.45)); cursor: pointer; z-index: 30; }
-  /* une page du livre du conteur */
-  .box { display: flex; gap: 20px; align-items: center; width: min(820px, 100%); animation: page 0.28s ease; padding: 18px 24px 14px 20px; transform: rotate(-0.4deg); }
-  .box.right { flex-direction: row-reverse; transform: rotate(0.4deg); }
-  @keyframes page { from { opacity: 0; transform: translateY(14px) rotate(-1.5deg); } }
-  /* vignette ovale cernée d'encre, lavis d'aquarelle à la couleur du personnage */
-  .por { position: relative; flex: none; width: 104px; height: 122px; display: grid; place-items: center; overflow: hidden; font-family: var(--font-story); font-size: 52px; color: var(--ink);
-    border-radius: 50%; border: 2px solid var(--ink); box-shadow: inset 0 0 0 4px #f6ecd2, inset 0 0 0 5px rgba(45, 36, 22, 0.4);
-    background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--c) 55%, transparent) 0%, color-mix(in srgb, var(--c) 25%, transparent) 60%, transparent 80%), #efe1bd; }
-  .por img { width: 100%; height: 100%; object-fit: cover; filter: sepia(0.15); }
-  .txt { flex: 1; min-width: 0; }
-  .txt b { font-family: var(--font-story-sc); font-weight: 400; font-size: 1.45em; line-height: 1; letter-spacing: 0.04em; color: color-mix(in srgb, var(--c) 45%, #2d2416);
-    background: linear-gradient(transparent 62%, color-mix(in srgb, var(--c) 45%, transparent) 62% 92%, transparent 92%); padding: 0 4px; }
-  p { margin: 8px 0 10px; font-family: var(--font-story); font-size: 1.3em; line-height: 1.4; max-width: 62ch; animation: fade 0.3s ease; }
-  /* lettrine rouge */
-  p::first-letter { float: left; font-size: 2.6em; line-height: 0.82; margin: 4px 6px 0 0; color: var(--wax); }
-  .foot { display: flex; justify-content: space-between; font-family: var(--font-story); font-style: italic; font-size: 0.92em; color: var(--faint); gap: 8px; flex-wrap: wrap; border-top: 1px solid rgba(45, 36, 22, 0.25); padding-top: 6px; }
-  .foot .kbd { font-style: normal; }
-  .foot > span:first-child { font-family: var(--font-ui); font-style: normal; font-weight: 800; }
-  @media (max-width: 600px) {
-    .dlg { padding-bottom: calc(110px + var(--sab)); }
-    .box { gap: 12px; padding: 12px 14px 10px; }
-    .por { width: 64px; height: 76px; }
-    p { font-size: 1.12em; }
+  .dlg { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 18px calc(34px + var(--sab)); background: linear-gradient(180deg, rgba(48, 26, 8, 0) 45%, rgba(48, 26, 8, 0.72)); cursor: pointer; z-index: 30; }
+  .box { position: relative; display: flex; align-items: flex-end; width: min(860px, 100%); }
+  .box.right { flex-direction: row-reverse; }
+  .por { position: relative; z-index: 2; flex: none; width: 212px; height: 212px; margin: 0 -34px -6px 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 80px; color: #fff; animation: entre 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); }
+  .por::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #fff3d2, #ecc987 58%, #b9843f); box-shadow: 0 0 0 5px #7a4c22, 0 0 0 7.5px #d9b273, 0 12px 22px rgba(48, 26, 8, 0.55); }
+  .por img { position: relative; width: 100%; height: 100%; object-fit: cover; -webkit-mask: radial-gradient(circle at 50% 40%, #000 61%, transparent 62%); mask: radial-gradient(circle at 50% 40%, #000 61%, transparent 62%); }
+  .right .por { margin: 0 0 -6px -34px; }
+  @keyframes entre { from { transform: translateX(-40px) scale(0.85); opacity: 0; } }
+  .right .por { animation-name: entred; }
+  @keyframes entred { from { transform: translateX(40px) scale(0.85); opacity: 0; } }
+  .txt { flex: 1; min-width: 0; position: relative; padding: 14px 10px 0 40px; cursor: pointer; }
+  .right .txt { padding: 14px 40px 0 10px; }
+  .txt .nom { position: absolute; top: -38px; left: 40px; padding: 5px 26px 7px; font-family: var(--font-display); font-weight: 400; font-size: 1.35em; line-height: 1; color: #fff; text-shadow: 0 1px 3px rgba(48, 26, 8, 0.8); background: linear-gradient(180deg, #a8693a, #7a4522); clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 50%, 100% 100%, 0 100%, 11px 50%); }
+  .right .txt .nom { left: auto; right: 40px; background: linear-gradient(180deg, #d24a38, #9c261f); }
+  p { margin: 0 0 8px; min-height: 2.7em; font-family: var(--font-story); font-size: 1.42em; line-height: 1.36; max-width: 62ch; text-wrap: pretty; animation: fade 0.3s ease; }
+  .foot { display: flex; align-items: center; gap: 10px; }
+  .pts { flex: 1; display: flex; flex-wrap: wrap; gap: 5px; }
+  .pts i { width: 8px; height: 8px; border-radius: 50%; background: rgba(120, 78, 30, 0.28); }
+  .pts i.on { background: var(--gold-lo); }
+  .foot .kbd { margin-left: 6px; }
+  .foot .btn { flex: none; color: var(--muted); }
+  .suite { font-weight: 900; color: var(--gold); animation: suite 1.3s ease-in-out infinite; }
+  @keyframes suite { 50% { transform: translateX(4px); } }
+  @media (max-width: 640px) {
+    .dlg { padding: 0 12px calc(16px + var(--sab)); }
+    .box, .box.right { flex-direction: column; align-items: flex-start; }
+    .box.right { align-items: flex-end; }
+    .por, .right .por { width: 138px; height: 138px; margin: 0 6px -26px; font-size: 54px; }
+    .txt, .right .txt { width: 100%; padding: 16px 4px 0; }
+    .txt .nom { left: 146px; } .right .txt .nom { left: auto; right: 146px; }
+    p { font-size: 1.24em; }
   }
   @media (max-height: 520px) and (orientation: landscape) {
-    .dlg { padding-bottom: calc(86px + var(--sab)); }
-    .box { padding: 10px 16px 8px; gap: 14px; }
-    .por { width: 70px; height: 82px; }
-    p { font-size: 1.1em; margin: 4px 0 6px; }
+    .dlg { padding-bottom: calc(14px + var(--sab)); }
+    .por { width: 140px; height: 140px; font-size: 54px; }
+    p { font-size: 1.18em; min-height: 0; }
   }
 </style>

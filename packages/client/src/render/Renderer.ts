@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { settings, tuning } from '../settings';
 import type { BiomeTheme } from '../art/decor';
 import { uniforms } from './materials';
+import { Post } from './Post';
 import { FirstPersonSky } from './Sky';
 
 /** Inclinaison de la caméra : plus plongeante dézoomée, plus rasante zoomée. */
@@ -56,7 +57,7 @@ export class Renderer {
   dynScale = 1;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: settings.antialias, powerPreference: 'high-performance', stencil: false });
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: settings.antialias && !settings.lights, powerPreference: 'high-performance', stencil: false });
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
     this.gl.shadowMap.enabled = settings.shadows;
     this.gl.shadowMap.type = settings.quality === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
@@ -146,11 +147,11 @@ export class Renderer {
     const t = this.theme;
     if (!t) return;
     const { rain, night } = this.wx;
-    this.sun.intensity = t.sunIntensity * (1 - 0.45 * rain) * (1 - 0.66 * night);
-    this.sun.color.set(t.sun).lerp(this.wxCol.set(0x9db4ff), night * 0.8);
-    this.hemi.intensity = 1.4 * (1 - 0.22 * rain) * (1 - 0.42 * night);
-    this.hemi.color.set(t.hemiSky).lerp(this.wxCol.set(0xa3adb8), rain * 0.6).lerp(this.wxCol.set(0x4d64a8), night * 0.75);
-    this.hemi.groundColor.set(t.hemiGround).lerp(this.wxCol.set(0x1c2238), night * 0.7);
+    this.sun.intensity = t.sunIntensity * (1 - 0.45 * rain) * (1 - 0.70 * night);
+    this.sun.color.set(t.sun).lerp(this.wxCol.set(0x7f9cff), night * 0.92);
+    this.hemi.intensity = 1.4 * (1 - 0.22 * rain) * (1 - 0.48 * night);
+    this.hemi.color.set(t.hemiSky).lerp(this.wxCol.set(0xa3adb8), rain * 0.6).lerp(this.wxCol.set(0x4560c4), night * 0.9);
+    this.hemi.groundColor.set(t.hemiGround).lerp(this.wxCol.set(0x1c2550), night * 0.85);
     const sky = (this.scene.background as THREE.Color | null) ?? new THREE.Color();
     sky.set(t.sky).lerp(this.wxCol.set(0x77818c), rain * 0.6).lerp(this.wxCol.set(0x141a33), night * 0.85);
     this.scene.background = sky;
@@ -493,9 +494,52 @@ export class Renderer {
     return this.sky;
   }
 
+  /** Image finale (halo, couleurs, lissage). Coupée par le réglage « Effets de lumière » ou si l'appareil peine. */
+  private post: Post | null = null;
+  postFailed = false;
+  get lit() {
+    return settings.lights && !this.postFailed;
+  }
+
+  /** Étalonnage de l'image : propre à chaque contrée, il glisse vers le bleu la nuit et se ternit sous la pluie. */
+  private applyGrade(p: Post) {
+    const t = this.theme?.grade, g = p.grade, { rain, night } = this.wx;
+    if (!t) return;
+    g.halo = t.halo * (1 + 0.5 * night);
+    g.sat = t.sat * (1 - 0.14 * rain) * (1 - 0.12 * night);
+    g.vig = t.vig + 0.16 * night + 0.06 * rain;
+    g.sun = t.sun * (1 - rain) * (1 - night);
+    g.shadow.setRGB(...t.shadow).lerp(this.wxCol.setRGB(0.80, 0.92, 1.28), night * 0.85);
+    g.light.setRGB(...t.light).lerp(this.wxCol.setRGB(0.98, 1.0, 1.07), Math.max(night, rain * 0.6) * 0.7);
+    g.sunCol.setRGB(...t.sunCol);
+  }
+
   render() {
     this.gl.info.reset();
-    this.gl.render(this.scene, this.camera);
+    const lit = this.lit;
+    // sans l'image finale, rien ne peut dépasser le blanc : l'éclat reste celui d'avant
+    uniforms.uAmb.value.y = lit ? 1.55 + 0.75 * this.wx.night : 1.15;
+    uniforms.uAmb.value.x = 0.8 * (1 - 0.7 * Math.max(this.wx.rain, this.wx.night));
+    if (!lit) {
+      this.gl.render(this.scene, this.camera);
+      return;
+    }
+    try {
+      this.post ??= new Post(this.gl, settings.antialias ? 4 : 0);
+      this.applyGrade(this.post);
+      this.post.render(this.scene, this.camera, uniforms.uTime.value);
+    } catch (e) {
+      console.warn('Effets de lumière coupés :', e);
+      this.dropPost();
+    }
+  }
+
+  /** Coupe les effets de lumière jusqu'au prochain chargement (ou au prochain changement de réglage). */
+  dropPost() {
+    this.postFailed = true;
+    this.post?.dispose();
+    this.post = null;
+    this.gl.setRenderTarget(null);
   }
 
   /** Point au sol sous le curseur ; `y` : plan horizontal à cette hauteur (ennemis volants). */

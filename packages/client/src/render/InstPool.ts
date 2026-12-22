@@ -100,6 +100,8 @@ export class InstPool {
   lodShift = 0;
   /** niveau minimal imposé (décor lointain dans les vues proches du sol) */
   lodMin = 0;
+  /** niveau maximal (0 : toujours complet, seule l'ombre est allégée) */
+  lodMax = 2;
 
   constructor(private src: THREE.BufferGeometry, cap: number, private parent: THREE.Object3D, private shadow = true, private map: THREE.Texture | null = null) {
     this.lods = (src.userData.lods as THREE.BufferAttribute[] | undefined) ?? null;
@@ -119,7 +121,7 @@ export class InstPool {
   /** Niveau de détail : même sommets, index simplifié (les ombres ont un niveau à elles, voir `alloc`). */
   setLod(l: number) {
     if (!this.lods) return;
-    const lv = Math.min(Math.max(this.lodMin, l > 0 ? Math.min(l + this.lodShift, 2) : 0), this.lods.length - 1);
+    const lv = Math.min(Math.max(this.lodMin, l > 0 ? Math.min(l + this.lodShift, this.lodMax) : 0), this.lods.length - 1);
     if (lv === this.lod && this.geo.index === this.lods[lv]) return;
     this.lod = lv;
     this.geo.setIndex(this.lods[lv]);
@@ -131,6 +133,7 @@ export class InstPool {
     const keep = old ? { mat: this.mat, anim: this.anim, tint: this.tint, team: this.team, pose: this.pose, skin: this.skin } : null;
     this.cap = cap;
     this.geo = new THREE.BufferGeometry();
+    this.geo.name = this.src.name;
     for (const k of Object.keys(this.src.attributes)) this.geo.setAttribute(k, this.src.attributes[k]);
     if (!this.geo.getAttribute('aSkin')) this.geo.setAttribute('aSkin', noSkin(this.src));
     if (this.src.index) this.geo.setIndex(this.lods?.[this.lod] ?? this.src.index);

@@ -16,7 +16,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:3000';
     await page.addInitScript(() => localStorage.setItem('dfend.skinChosen2', 'true'));
     await page.goto(URL);
     await page.waitForTimeout(1200);
-    await page.click('text=Multijoueur');
+    await page.click('text=À plusieurs');
     await page.waitForFunction(() => window.__dfend.ui.netStatus === 'open', null, { timeout: 10000 });
     // le nom se saisit dans l'écran multijoueur (sur l'écran titre, il est dans le badge de profil)
     await page.fill('input[type=text]', name);

@@ -20,6 +20,8 @@ export interface WorldInfo {
   heightAt: (x: number, z: number) => number;
   /** château au bout du chemin (porte, herse, drapeaux) */
   castle: Castle;
+  /** pieds des grands arbres, dans la carte et à son bord */
+  trees: { x: number; y: number; z: number }[];
   /** même relief en texture (une valeur par sommet de la grille) : les traces au sol l'épousent dans le shader */
   ground: { tex: THREE.DataTexture; w: number; h: number; sx: number; sz: number };
 }
@@ -238,9 +240,11 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
     if (!items.has(key)) items.set(key, []);
     items.get(key)!.push({ x, y: heightAt(x, z) - 0.12, z, yaw: rng.next() * Math.PI * 2, s: rng.range(0.95, 1.5) });
   }
+  const trees: { x: number; y: number; z: number }[] = [];
   for (const [key, list] of items) {
     const [name, v] = key.split('|');
     const big = /chene|sapin|saule|basalte|pic|arbre/.test(name);
+    if (big) for (const t of list) if (Math.abs(t.x) < W / 2 + 3 && Math.abs(t.z) < H / 2 + 3) trees.push({ x: t.x, y: t.y, z: t.z });
     // GLB importé (variante demandée, sinon variante 0), sinon art en code
     const g = model(K.decor(def.biome, name, +v)) ?? model(K.decor(def.biome, name, 0));
     staticInstances(g ? g.geo : decorGeometry(def.biome, name, +v), list, group, big && settings.shadows, g ? g.map : null);
@@ -248,7 +252,7 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
 
   // ------------------------------------------------ château et entrées
   // sortie vers la caméra (bas de l'écran) : château bas, pour ne pas masquer la carte
-  const castle = new Castle(group, def.biome, castleAt.x, castleAt.z, castleAt.dx, castleAt.dz, castleAt.dz > 0.5 && !opts.surround);
+  const castle = new Castle(group, def.biome, castleAt.x, castleAt.z, castleAt.dx, castleAt.dz, castleAt.dz > 0.5 && !opts.surround, opts.surround);
   // galerie construite en code (taillée pour la colline du terrain), ouverture tournée vers la carte
   const spawnPool = new InstPool(model(K.spawn(def.biome))?.geo ?? spawnGeometry(def.biome), entries.length, group, settings.shadows);
   spawnPool.begin();
@@ -260,5 +264,5 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   const lockedPool = new InstPool((model(K.slot(true, def.biome)) ?? model(K.slot(true)))?.geo ?? slotGeometry(true), map.slots.length, group, false);
   slotPool.mesh.receiveShadow = true;
 
-  return { group, theme, entries, exit, slotPool, lockedPool, heightAt, castle, ground: { tex: ground.relief, w: W, h: H, sx: ground.nx - 1, sz: ground.nz - 1 } };
+  return { group, theme, entries, exit, slotPool, lockedPool, heightAt, castle, trees, ground: { tex: ground.relief, w: W, h: H, sx: ground.nx - 1, sz: ground.nz - 1 } };
 }
