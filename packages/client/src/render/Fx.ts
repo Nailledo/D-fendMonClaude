@@ -28,8 +28,25 @@ class Particles {
   private colors: THREE.InstancedBufferAttribute;
 
   constructor(parent: THREE.Object3D, additive: boolean) {
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const m = new THREE.MeshBasicMaterial({ vertexColors: false, transparent: additive, depthWrite: !additive, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true });
+    // particules rondes et douces : un carré tourné vers la caméra, ombré comme une petite boule
+    const geo = new THREE.PlaneGeometry(2.1, 2.1);
+    const m = new THREE.MeshBasicMaterial({ vertexColors: false, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true });
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'varying vec2 vBall;\n' + shader.vertexShader.replace('#include <project_vertex>', /* glsl */ `
+        vBall = position.xy;
+        vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+        mvPosition.xy += position.xy * instanceMatrix[0].x;
+        gl_Position = projectionMatrix * mvPosition;`);
+      shader.fragmentShader = 'varying vec2 vBall;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
+        float ballR = length(vBall);
+        if (ballR > 1.0) discard;
+        ${additive
+          ? 'diffuseColor.a *= pow(1.0 - ballR, 0.8) * 1.25;'
+          : `diffuseColor.a *= 1.0 - smoothstep(0.80, 1.0, ballR);
+        outgoingLight *= 0.86 + 0.20 * clamp(vBall.y * 0.7 - vBall.x * 0.35, -1.0, 1.0);`}
+        #include <opaque_fragment>`);
+    };
+    m.customProgramCacheKey = () => (additive ? 'ball-add' : 'ball');
     this.mesh = new THREE.InstancedMesh(geo, m, MAX_P);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.colors = new THREE.InstancedBufferAttribute(new Float32Array(MAX_P * 3), 3).setUsage(THREE.DynamicDrawUsage);

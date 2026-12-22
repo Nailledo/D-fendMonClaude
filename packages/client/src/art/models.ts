@@ -19,6 +19,8 @@ export interface ModelMeta {
   tris?: number;
   /** texture à transparence découpée (feuillages, herbes) */
   cutout?: boolean;
+  /** modèle sculpté par `art/build.py` (Blender) : bras, pivots et épaules déjà justes, aucune retouche au chargement */
+  blender?: boolean;
 }
 
 export interface LoadedModel {
@@ -38,6 +40,12 @@ export const K = {
   decor: (biome: Biome, name: string, variant: number) => `decor:${biome}:${name}:${variant}`,
   gate: (biome: Biome) => `gate:${biome}`,
   spawn: (biome: Biome) => `spawn:${biome}`,
+  weapon: (kind: number | string) => `weapon:${kind}`,
+  slot: (locked: boolean) => `slot:${locked ? 1 : 0}`,
+  castle: (biome: Biome, low: boolean) => `castle:${biome}${low ? ':low' : ''}`,
+  prop: (id: string) => `prop:${id}`,
+  portcullis: 'castle:portcullis',
+  flag: 'castle:flag',
 };
 
 const BASE = import.meta.env.BASE_URL + 'models/';
@@ -55,6 +63,36 @@ export function loadManifest(): Promise<Record<string, ModelMeta>> {
     .catch(() => (manifest = {})));
 }
 
+/**
+ * Modèle sculpté (art/lib/glb.py) : positions et couleurs quantifiées, `_part` = [n° de morceau, brillance, lumière, peau].
+ * `aSkin` reçoit (peau, brillance, lumière propre) : un seul emplacement d'attribut, la limite est de 16.
+ */
+function adoptSculpted(m: THREE.Mesh, meta: ModelMeta): LoadedModel {
+  const src = m.geometry, n = src.attributes.position.count;
+  const parts = (src.userData.parts ?? [[0, 0, 0, 0]]) as [number, number, number, number][];
+  const part = src.getAttribute('_part'), nor = src.attributes.normal, col = src.attributes.color, p = src.attributes.position;
+  const pos = new Float32Array(n * 3), anim = new Float32Array(n * 4), look = new Float32Array(n * 3), nrm = new Float32Array(n * 3), rgb = new Float32Array(n * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m.matrixWorld).toArray(pos, i * 3);
+    v.set(nor.getX(i), nor.getY(i), nor.getZ(i)).normalize().toArray(nrm, i * 3);
+    rgb[i * 3] = col.getX(i); rgb[i * 3 + 1] = col.getY(i); rgb[i * 3 + 2] = col.getZ(i);
+    anim.set(parts[part.getX(i)], i * 4);
+    look[i * 3] = part.getW(i) / 255; look[i * 3 + 1] = part.getY(i) / 255; look[i * 3 + 2] = part.getZ(i) / 255;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setIndex(src.index);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  geo.setAttribute('aAnim', new THREE.BufferAttribute(anim, 4));
+  geo.setAttribute('aWeight', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1));
+  geo.setAttribute('aSkin', new THREE.BufferAttribute(look, 3));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return { geo, map: null, meta };
+}
+
 function adopt(gltf: { scene: THREE.Object3D }, meta: ModelMeta): LoadedModel | null {
   let mesh: THREE.Mesh | null = null;
   gltf.scene.updateMatrixWorld(true);
@@ -63,6 +101,7 @@ function adopt(gltf: { scene: THREE.Object3D }, meta: ModelMeta): LoadedModel | 
   });
   if (!mesh) return null;
   const m = mesh as THREE.Mesh;
+  if (meta.blender) return adoptSculpted(m, meta);
   const geo = m.geometry;
   if (!m.matrixWorld.equals(new THREE.Matrix4())) geo.applyMatrix4(m.matrixWorld);
   const anim = geo.getAttribute('_anim') ?? geo.getAttribute('_ANIM');
@@ -207,8 +246,11 @@ export async function ensureModels(keys: Iterable<string>, onProgress?: (done: n
 // ---------------------------------------------------------------- niveaux de détail
 
 /** proportion de triangles gardés par niveau de détail (0 = modèle complet) */
-const LOD_RATIOS = [1, 0.45, 0.2];
-const LOD_ERRORS = [0, 0.012, 0.035];
+// le dernier niveau ne sert qu'aux ombres portées (voir InstPool)
+const LOD_RATIOS = [1, 0.45, 0.2, 0.08];
+/** Personnages : très nombreux et petits à l'écran, donc plus allégés vus de loin. */
+const LOD_RATIOS_UNIT = [1, 0.4, 0.1, 0.05];
+const LOD_ERRORS = [0, 0.012, 0.035, 0.08];
 let simplifierReady: Promise<boolean> | null = null;
 function simplifier() {
   return (simplifierReady ??= MeshoptSimplifier.supported ? MeshoptSimplifier.ready.then(() => true, () => false) : Promise.resolve(false));
@@ -218,7 +260,7 @@ function simplifier() {
  * Niveaux de détail d'une géométrie indexée : même tampon de sommets (couleurs, parties animées, UV),
  * seul l'index change. Rangés dans `geo.userData.lods` (le premier est l'index d'origine).
  */
-export function makeLods(geo: THREE.BufferGeometry) {
+export function makeLods(geo: THREE.BufferGeometry, ratios = LOD_RATIOS) {
   if (geo.userData.lods || !geo.index) return;
   const pos = geo.attributes.position;
   const src = geo.index.array;
@@ -227,10 +269,10 @@ export function makeLods(geo: THREE.BufferGeometry) {
   for (let i = 0; i < pos.count; i++) { flat[i * 3] = pos.getX(i); flat[i * 3 + 1] = pos.getY(i); flat[i * 3 + 2] = pos.getZ(i); }
   const lods: THREE.BufferAttribute[] = [geo.index];
   let prev = idx;
-  for (let l = 1; l < LOD_RATIOS.length; l++) {
+  for (let l = 1; l < ratios.length; l++) {
     // sous ~300 triangles, simplifier n'apporte rien et abîme la silhouette
     if (idx.length / 3 < 300) { lods.push(lods[l - 1]); continue; }
-    const target = Math.max(3 * 60, Math.floor((idx.length * LOD_RATIOS[l]) / 3) * 3);
+    const target = Math.max(3 * 60, Math.floor((idx.length * ratios[l]) / 3) * 3);
     const [out, n] = MeshoptSimplifier.simplify(idx, flat, 3, target, LOD_ERRORS[l]);
     const arr = n > 0 && out.length < prev.length * 0.92 ? out : prev;
     const attr = arr === prev ? lods[l - 1] : new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(arr) : arr, 1);
@@ -243,11 +285,12 @@ export function makeLods(geo: THREE.BufferGeometry) {
 /** Prépare les niveaux de détail des modèles chargés (par lots, pour ne pas figer l'écran de chargement). */
 export async function buildLods(keys: Iterable<string>, onProgress?: (done: number, total: number) => void) {
   if (!(await simplifier())) return;
-  const list = [...new Set(keys)].map((k) => loaded.get(k)).filter((m): m is LoadedModel => !!m && !m.geo.userData.lods);
+  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero):/.test(k) ? LOD_RATIOS_UNIT : LOD_RATIOS }))
+    .filter((m): m is { geo: THREE.BufferGeometry; ratios: number[] } => !!m.geo && !m.geo.userData.lods);
   let t0 = performance.now();
   for (let i = 0; i < list.length; i++) {
     try {
-      makeLods(list[i].geo);
+      makeLods(list[i].geo, list[i].ratios);
     } catch (e) {
       console.warn('LOD impossible :', e);
       list[i].geo.userData.lods = [list[i].geo.index];
@@ -279,6 +322,10 @@ export function gameModelKeys(biome: Biome, enemyIds: string[], heroIds: string[
   for (const id of heroIds) keys.push(K.hero(id));
   for (let k = 0; k < 8; k++) keys.push(K.soldier(k));
   for (let f = 0; f < 4; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
+  for (const k of ['1', '2', '3', '3b', '4', '5', '6', '7']) keys.push(K.weapon(k));
+  keys.push(K.slot(false), K.slot(true), K.portcullis, K.flag, K.castle(biome, false), K.castle(biome, true));
+  if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith('prop:')) keys.push(k);
+  if (manifest?.[K.spawn(biome)]?.blender) keys.push(K.spawn(biome));
   if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith(`decor:${biome}:`)) keys.push(k);
   return keys;
 }

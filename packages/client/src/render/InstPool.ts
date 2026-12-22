@@ -52,8 +52,9 @@ let globalLod = 0;
  * Choisit le niveau de détail de tous les modèles selon leur taille à l'écran :
  * `ppu` = pixels par unité de monde au centre de la vue, `bias` < 1 favorise les modèles simplifiés.
  */
-export function applyLods(ppu: number, bias = 1) {
+export function applyLods(ppu: number, bias = 1, view: { camera: THREE.PerspectiveCamera; height: number } | null = null) {
   const p = ppu * bias;
+  if (view) for (const d of decors) d.sort(view.camera, view.height, bias);
   // un personnage fait ~1,5 unité : modèle complet au-delà de ~110 px, version légère sous ~50 px
   const want = p > 72 ? 0 : p > 34 ? 1 : 2;
   // hystérésis : on ne repasse au niveau supérieur qu'avec une marge (pas de clignotement en zoomant)
@@ -65,9 +66,12 @@ export function applyLods(ppu: number, bias = 1) {
 
 /** Oublie les lots rattachés à `root` (scène quittée), pour qu'ils ne restent pas en mémoire. */
 export function forgetPools(root: THREE.Object3D) {
-  for (const pool of withLods) {
-    for (let o: THREE.Object3D | null = pool.mesh; o; o = o.parent) if (o === root) { withLods.delete(pool); break; }
-  }
+  const inside = (pool: InstPool) => {
+    for (let o: THREE.Object3D | null = pool.mesh; o; o = o.parent) if (o === root) return true;
+    return false;
+  };
+  for (const d of decors) if (inside(d.near)) decors.delete(d);
+  for (const pool of withLods) if (inside(pool)) withLods.delete(pool);
 }
 
 /**
@@ -92,6 +96,10 @@ export class InstPool {
   cap = 0;
   private lods: THREE.BufferAttribute[] | null;
   private lod = 0;
+  /** décalage du niveau de détail (hors gros plan) */
+  lodShift = 0;
+  /** niveau minimal imposé (décor lointain dans les vues proches du sol) */
+  lodMin = 0;
 
   constructor(private src: THREE.BufferGeometry, cap: number, private parent: THREE.Object3D, private shadow = true, private map: THREE.Texture | null = null) {
     this.lods = (src.userData.lods as THREE.BufferAttribute[] | undefined) ?? null;
@@ -108,10 +116,10 @@ export class InstPool {
     return this.src.boundingBox!.max.y;
   }
 
-  /** Niveau de détail : même sommets, index simplifié (aussi utilisé pour les ombres). */
+  /** Niveau de détail : même sommets, index simplifié (les ombres ont un niveau à elles, voir `alloc`). */
   setLod(l: number) {
     if (!this.lods) return;
-    const lv = Math.min(l, this.lods.length - 1);
+    const lv = Math.min(Math.max(this.lodMin, l > 0 ? Math.min(l + this.lodShift, 2) : 0), this.lods.length - 1);
     if (lv === this.lod && this.geo.index === this.lods[lv]) return;
     this.lod = lv;
     this.geo.setIndex(this.lods[lv]);
@@ -148,6 +156,12 @@ export class InstPool {
     this.mesh.castShadow = this.shadow;
     this.mesh.receiveShadow = false;
     this.mesh.customDepthMaterial = sharedDepthMat();
+    if (this.shadow && this.lods && this.lods.length > 1) {
+      // l'ombre portée n'a besoin que de la silhouette : on la dessine avec un index très allégé
+      const lods = this.lods, geo = this.geo;
+      this.mesh.onBeforeShadow = () => { geo.index = lods[Math.min(this.lod + 2, lods.length - 1)]; };
+      this.mesh.onAfterShadow = () => { geo.index = lods[this.lod]; };
+    }
     this.mesh.count = 0;
     this.mat = this.mesh.instanceMatrix.array as Float32Array;
     if (keep) {
@@ -260,13 +274,59 @@ export class InstPool {
   }
 }
 
-/** Instances statiques (décor) : écrites une seule fois. */
-export function staticInstances(geo: THREE.BufferGeometry, items: { x: number; y: number; z: number; yaw: number; s: number }[], parent: THREE.Object3D, shadow: boolean, map: THREE.Texture | null = null) {
-  const p = new InstPool(geo, Math.max(1, items.length), parent, shadow, map);
-  p.begin();
-  for (const it of items) p.push(it.x, it.y, it.z, it.yaw, it.s, it.x * 1.3 + it.z * 0.7, 0, 0, 0);
-  p.end();
-  p.mesh.receiveShadow = true;
-  p.mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-  return p;
+interface DecorItem { x: number; y: number; z: number; yaw: number; s: number }
+
+/** Décors posés, triés par distance quand la caméra est près du sol (accueil, vue du héros). */
+const decors = new Set<StaticDecor>();
+
+/**
+ * Décor immobile (arbres, rochers…). Vu de haut, tout est à la même distance : un seul lot.
+ * Près du sol, les éléments proches gardent leur modèle complet et les autres passent dans un lot allégé.
+ */
+class StaticDecor {
+  near: InstPool;
+  private far: InstPool | null = null;
+  private at = new THREE.Vector3(1e9, 0, 0);
+  private split = false;
+
+  constructor(private geo: THREE.BufferGeometry, private items: DecorItem[], private parent: THREE.Object3D, private shadow: boolean, private map: THREE.Texture | null) {
+    this.near = this.pool();
+    this.near.lodShift = 1; // le décor est nombreux et de formes simples : un niveau plus léger que les personnages
+    this.fill(() => true);
+    if (geo.userData.lods) decors.add(this);
+  }
+
+  private pool() {
+    const p = new InstPool(this.geo, Math.max(1, this.items.length), this.parent, this.shadow, this.map);
+    p.mesh.receiveShadow = true;
+    p.mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    return p;
+  }
+
+  private fill(isNear: (it: DecorItem) => boolean) {
+    this.near.begin();
+    this.far?.begin();
+    for (const it of this.items) (this.far && !isNear(it) ? this.far : this.near).push(it.x, it.y, it.z, it.yaw, it.s, it.x * 1.3 + it.z * 0.7, 0, 0, 0);
+    this.near.end();
+    this.far?.end();
+  }
+
+  /** `height` : hauteur de l'image en pixels réels. Ne refait le tri que si la caméra a bougé. */
+  sort(cam: THREE.PerspectiveCamera, height: number, bias: number) {
+    if (globalLod > 0) {
+      if (this.split) { this.split = false; this.fill(() => true); }
+      return;
+    }
+    if (this.split && this.at.distanceToSquared(cam.position) < 2.25) return;
+    this.at.copy(cam.position);
+    this.split = true;
+    if (!this.far) { this.far = this.pool(); this.far.lodMin = 2; this.far.setLod(2); }
+    // au moins 110 px par unité : modèle complet
+    const max = (height * bias) / (2 * Math.tan((cam.fov * Math.PI) / 360) * 110);
+    this.fill((it) => (it.x - cam.position.x) ** 2 + (it.y - cam.position.y) ** 2 + (it.z - cam.position.z) ** 2 < max * max * it.s);
+  }
+}
+
+export function staticInstances(geo: THREE.BufferGeometry, items: DecorItem[], parent: THREE.Object3D, shadow: boolean, map: THREE.Texture | null = null) {
+  return new StaticDecor(geo, items, parent, shadow, map);
 }

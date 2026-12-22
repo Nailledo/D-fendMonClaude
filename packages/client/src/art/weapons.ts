@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GB, Part } from './builder';
+import { K, makeLods, model } from './models';
 
 /**
  * Armes des héros importés (les modèles GLB n'en ont pas) : épée, arc, marteau, bâton.
@@ -62,6 +64,24 @@ function limb(g: GB, pts: [number, number][], x: number, oy: number, oz: number,
   }
 }
 
+/** Arme sculptée (repère : la main à l'origine) placée dans la main d'un bras ; null si elle n'est pas chargée. */
+function sculptedWeapon(key: string, arm: Arm, part: number): THREE.BufferGeometry | null {
+  const m = model(key);
+  if (!m) return null;
+  const [hx, hy, hz] = arm.hand;
+  const src = m.geo, n = src.attributes.position.count;
+  const g = new THREE.BufferGeometry();
+  g.setIndex(src.index);
+  for (const k of ['normal', 'color', 'aSkin']) g.setAttribute(k, src.getAttribute(k));
+  g.setAttribute('position', (src.attributes.position as THREE.BufferAttribute).clone().applyMatrix4(new THREE.Matrix4().makeTranslation(hx, hy, hz)));
+  const anim = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) anim.set([part, arm.sh[0], hy, arm.sh[2]], i * 4);
+  g.setAttribute('aAnim', new THREE.BufferAttribute(anim, 4));
+  // longueur du bras (main → épaule)
+  g.setAttribute('aWeight', new THREE.BufferAttribute(new Float32Array(n).fill(arm.sh[1] - hy), 1));
+  return g;
+}
+
 /** Arme `kind` ajustée à la main du modèle `geo` (apparence `id`) ; null si le modèle n'a pas de bras. */
 export function heroWeapon(id: string, geo: THREE.BufferGeometry, kind = DEFAULT_WEAPON): THREE.BufferGeometry | null {
   const style = WEAPON_STYLE[kind];
@@ -69,6 +89,14 @@ export function heroWeapon(id: string, geo: THREE.BufferGeometry, kind = DEFAULT
   const left = style === 2;
   const arm = armOf(geo, left ? Part.ArmL : Part.ArmR);
   if (!arm) return null;
+  const sculpted = sculptedWeapon(K.weapon(kind), arm, left ? WEAPON_L : WEAPON_R);
+  if (sculpted) {
+    const shieldArm = kind === 3 ? armOf(geo, Part.ArmL) : null;
+    const shield = shieldArm && sculptedWeapon(K.weapon('3b'), shieldArm, WEAPON_L);
+    const out = shield ? mergeGeometries([sculpted, shield]) : sculpted;
+    makeLods(out);
+    return out;
+  }
   const [hx, hy, hz] = arm.hand;
   const g = new GB(id.length * 17 + 5 + kind * 101);
   g.ao = false;

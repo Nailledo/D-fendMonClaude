@@ -98,7 +98,7 @@ export class TitleScene {
     this.syncHero();
     // deux tours sur les emplacements les plus proches du héros
     const slots = [...map.slots].filter((s) => !s.locked && (s.x - this.heroPos.x) ** 2 + (s.z - this.heroPos.z) ** 2 > 16).sort((a, b) => (a.x - this.heroPos.x) ** 2 + (a.z - this.heroPos.z) ** 2 - ((b.x - this.heroPos.x) ** 2 + (b.z - this.heroPos.z) ** 2));
-    [[0, 2], [2, 2]].forEach(([fam, lvl], i) => {
+    [[0, 2], [2, 0]].forEach(([fam, lvl], i) => {
       const s = slots[i];
       if (!s) return;
       const m = model(K.tower(fam, lvl));

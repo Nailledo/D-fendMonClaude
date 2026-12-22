@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import { makeLods } from './models';
 
 /**
  * Machines de guerre importées (tours d'artillerie, tourelle de l'artificier), découpées par
@@ -47,6 +49,7 @@ export function machineOf(geo: THREE.BufferGeometry): Machine | null {
         for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a);
         g.setIndex(list);
         g.computeBoundingSphere();
+        if (geo.userData.lods && MeshoptSimplifier.supported) makeLods(g);
         return g;
       };
       m = { base: make(base), head: make(head), muzzles: muzzles(geo), arm: armOf(geo) };

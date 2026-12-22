@@ -13,6 +13,7 @@
     "families": "tsx tools/families.ts",
     "bench": "node tools/bench.cjs",
     "smoke": "node tools/smoke.cjs",
+    "art": ".venv-art/bin/python art/build.py",
     "tune": "tsx tools/tune.ts && tsx tools/tune-players.ts && tsx tools/tune-multi.ts",
     "hf:example": "node --env-file=.env.local --import tsx tools/higgsfield/index.ts",
     "models:bake": "tsx tools/models/bake.ts",

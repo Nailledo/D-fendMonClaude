@@ -4,7 +4,7 @@ import { enemyGeometry } from '../art/enemies';
 import { heroGeometry, soldierGeometry } from '../art/units';
 import { towerModel } from '../art/towers';
 import { K, model } from '../art/models';
-import { toonGradient, worldMaterial } from './materials';
+import { portraitMaterial } from './materials';
 import { skinMul } from './InstPool';
 
 /**
@@ -56,14 +56,13 @@ export function renderPortraits(skin = 0, heroesOnly = false): Record<string, st
   sun.position.set(2, 4, 3);
   scene.add(sun);
   const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-  const mat = worldMaterial();
+  const mat = portraitMaterial();
   const texMats = new Map<THREE.Texture, THREE.Material>();
   const matFor = (map: THREE.Texture | null) => {
     if (!map) return mat;
     let m = texMats.get(map);
     if (!m) {
-      const t = new THREE.MeshToonMaterial({ vertexColors: true, map, gradientMap: toonGradient() });
-      if (map.userData.cutout) { t.alphaTest = 0.5; t.side = THREE.DoubleSide; }
+      const t = portraitMaterial(map);
       texMats.set(map, (m = t));
     }
     return m;

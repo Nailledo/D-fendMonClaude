@@ -1,3 +1,5 @@
+import { K, model } from '../art/models';
+import { portraitMaterial } from './materials';
 import * as THREE from 'three';
 import { TORCH_R } from '@dfend/shared';
 import { drape } from './drape';
@@ -31,10 +33,12 @@ export class WeatherView {
     pole.translate(0, 0.75, 0);
     const cup = new THREE.CylinderGeometry(0.2, 0.1, 0.18, 8);
     cup.translate(0, 1.55, 0);
-    const wood = new THREE.InstancedMesh(pole, new THREE.MeshLambertMaterial({ color: 0x6d4c33 }), Math.max(1, torches.length));
+    const sculpted = model(K.prop('torche'))?.geo;
+    const wood = new THREE.InstancedMesh(sculpted ?? pole, sculpted ? portraitMaterial() : new THREE.MeshLambertMaterial({ color: 0x6d4c33 }), Math.max(1, torches.length));
     const iron = new THREE.InstancedMesh(cup, new THREE.MeshLambertMaterial({ color: 0x3a3a3a }), Math.max(1, torches.length));
-    const flame = new THREE.ConeGeometry(0.16, 0.5, 7);
-    flame.translate(0, 0.25, 0);
+    iron.visible = !sculpted;
+    // flamme en goutte, lisse
+    const flame = new THREE.LatheGeometry([[0, 0], [0.09, 0.02], [0.15, 0.11], [0.13, 0.22], [0.07, 0.36], [0.02, 0.48], [0, 0.52]].map(([x, y]) => new THREE.Vector2(x, y)), 14);
     this.flameMat = new THREE.MeshBasicMaterial({ color: 0xffb340, transparent: true, opacity: 0.9, depthWrite: false });
     this.flames = new THREE.InstancedMesh(flame, this.flameMat, Math.max(1, torches.length));
     this.poolMat = new THREE.MeshBasicMaterial({ color: 0xffc56b, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });

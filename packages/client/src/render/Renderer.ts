@@ -119,6 +119,11 @@ export class Renderer {
     return (this.height * this.gl.getPixelRatio()) / (2 * d * Math.tan(vfov / 2));
   }
 
+  /** Caméra et hauteur d'image réelle, pour trier le décor par distance. */
+  lodView() {
+    return { camera: this.camera, height: this.height * this.gl.getPixelRatio() };
+  }
+
   private targetYaw() {
     if (!this.portrait) return 0;
     // la sortie en bas de l'écran : en portrait, l'axe x de la carte devient vertical

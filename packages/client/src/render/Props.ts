@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { PROP_FOUND, PropKind, SECRETS, type Biome, type MapProp, type Snapshot } from '@dfend/shared';
+import { K, model } from '../art/models';
 import { barrelGeometry, campGeometry, secretGeometry } from '../art/props';
-import { worldMaterial } from './materials';
+import { portraitMaterial } from './materials';
 import { settings } from '../settings';
 
 interface Item {
@@ -24,13 +25,14 @@ export class PropsView {
   private ring: THREE.Mesh;
 
   constructor(props: MapProp[], private biome: Biome, heightAt: (x: number, z: number) => number) {
-    const mat = worldMaterial();
+    const mat = portraitMaterial();
     props.forEach((p) => {
       const root = new THREE.Group();
       const y = Math.max(0, heightAt(p.x, p.z)) - 0.04;
       root.position.set(p.x, y, p.z);
       root.rotation.y = -p.ang;
-      const geo = p.kind === PropKind.Poudre ? barrelGeometry() : p.kind === PropKind.Camp ? campGeometry() : secretGeometry(SECRETS[biome]?.[p.v]?.id ?? 'mouton');
+      const id = p.kind === PropKind.Poudre ? 'poudre' : p.kind === PropKind.Camp ? 'camp' : SECRETS[biome]?.[p.v]?.id ?? 'mouton';
+      const geo = model(K.prop(id))?.geo ?? (p.kind === PropKind.Poudre ? barrelGeometry() : p.kind === PropKind.Camp ? campGeometry() : secretGeometry(id));
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = settings.shadows;
       mesh.receiveShadow = true;

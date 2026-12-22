@@ -87,37 +87,49 @@ de trône dans la « Salle du Trône », seulement un chemin et du décor semé 
 - `pnpm test` : 92 tests réussis. `pnpm typecheck` : 0 erreur. `pnpm bench` : 396 entités, 95 draw calls, 292 000
   triangles. `pnpm balance` (Vétéran) : le bot varié gagne presque toujours, le bot naïf jamais. **Garde ces chiffres
   comme référence.**
-- `pnpm smoke` **échoue** : la fenêtre du premier lancement bloque le test. Avec
-  `localStorage['dfend.skinChosen2'] = 'true'` avant le chargement, il passe.
+- `pnpm smoke` échouait à cause de la fenêtre du premier lancement : **corrigé** pendant l'étape 1.
 - Aucune intégration continue. `sim.ts` : 2 685 lignes. `GameClient.ts` : 2 392, dont 740 pour la seule `handleEvent`.
 
 ---
 
-## 3. Direction artistique : « les figurines du coffre à jouets »
+## 3. Direction artistique : des figurines lisses, sculptées et peintes
 
-L'interface raconte déjà un coffre à jouets et un livre de contes. La 3D doit raconter la même chose : **chaque
-personnage est une figurine sculptée et peinte à la main, posée sur un diorama**. L'histoire du royaume d'Aubeclair est
-jouée avec ces figurines. C'est l'idée qui tranche toutes les questions de style.
+**Aucun aspect géométrique.** Pas de facettes, pas de low-poly, pas de cubes, cônes ou cylindres reconnaissables. On veut
+les beaux modèles lisses et ronds d'un vrai jeu de tower defense du commerce. Chaque personnage ressemble à une figurine
+de vinyle peinte à la main, posée sur un diorama : l'interface raconte déjà un coffre à jouets, la 3D raconte la même
+chose.
+
+### Références (s'en inspirer, ne jamais copier un personnage)
+
+| Jeu | Ce qu'on lui prend |
+|---|---|
+| Clash Royale, Clash of Clans | volumes ronds et généreux, couleurs franches, métal brillant, lumière chaude et ombre violette |
+| Kingdom Rush | silhouettes immédiates, humour, tours habitées par ceux qui y travaillent |
+| Bloons TD 6 | lisibilité vue de haut, niveaux de tours qu'on distingue sans texte |
 
 ### Règles de forme
 
 - **Une grosse forme, deux moyennes, quelques petites.** Si la silhouette noire à 40 px n'est pas identifiable, le
   modèle est refusé, quel que soit son détail.
-- Personnages : 2,5 à 3 têtes de haut, mains et pieds larges, armes surdimensionnées (×1,4), cou presque absent.
-- Les volumes d'un corps sont **fondus** (union puis remaillage), jamais des primitives posées l'une contre l'autre.
-  Les objets fabriqués (pierre, bois, métal) ont des **arêtes chanfreinées**, assez larges pour accrocher la lumière.
-- Rien de parfaitement droit ni symétrique : murs évasés à la base, toits qui penchent, planches inégales. Variation
-  toujours tirée d'une graine fixe.
+- Personnages : 2,5 à 3 têtes de haut, mains et pieds larges, armes surdimensionnées, cou presque absent. **La tête est
+  relevée de 10 à 14°** vers la caméra (`lever()`), sinon on ne voit que des casques.
+- Tout est **sculpté en volumes fondus** : un congé arrondi à chaque jonction, aucune arête vive, même sur la pierre, le
+  bois et le métal. Une tuile, une planche ou un pavé est un petit coussin aux bords doux.
+- Rien de parfaitement droit ni symétrique : murs évasés à la base, toits bombés, planches inégales. Variation toujours
+  tirée d'une graine fixe.
 - La caméra regarde de haut : **soigne le dessus** (chapeaux, toits, dos, épaules). C'est là que vont les couleurs
   d'identité.
+- Aucune facette visible au zoom maximal du jeu, **effets compris** : particules, étangs, anneaux, projectiles.
 
 ### Règles de couleur
 
 - **Couleurs de sommets seulement**, aucune texture, aucun UV. Un seul matériau pour tout le jeu.
 - Une palette unique dans `art/lib/palette.py` : 40 couleurs au plus, nommées (`BOIS_CLAIR`, `ACIER`, `PEAU_GOBELIN`…).
   Aucun code hexadécimal ailleurs.
-- Peinture en quatre passes : couleur locale, dégradé vertical (pieds plus sombres et plus froids), **arêtes éclaircies**
-  selon la courbure, occlusion ambiante cuite **fondue vers une ombre violette ou bleue**, jamais vers le gris.
+- Peinture en quatre passes : couleur locale, dégradé vertical (pieds plus sombres et plus froids), arêtes légèrement
+  éclaircies, occlusion ambiante cuite **fondue vers une ombre violette ou bleue**, jamais vers le gris.
+- Chaque pièce a une **brillance** (`gloss`) : 0,05 à 0,2 pour la peau, la pierre et le tissu, 0,85 à 0,95 pour le métal et
+  l'or. C'est elle qui distingue les matières.
 - Le décor est **moins saturé et moins contrasté** que les unités. Le chemin est la zone la plus calme de l'image.
 - Rouge et violet vifs réservés aux ennemis et au danger. Or réservé à ce qui se gagne. La couleur du joueur apparaît
   toujours au même endroit : cape ou écharpe pour les unités, bannière pour les tours.
@@ -133,57 +145,54 @@ jouée avec ces figurines. C'est l'idée qui tranche toutes les questions de sty
 
 ---
 
-## 4. La chaîne Blender
+## 4. La chaîne Python et Blender
 
-### Installation (vérifiée dans un conteneur Linux)
+Elle existe et marche : **pars de `art/`, ne la réécris pas.** Voir `art/README.md`.
 
 ```bash
-python3.13 -m venv .venv-art && .venv-art/bin/pip install bpy pillow numpy
+python3.13 -m venv .venv-art && .venv-art/bin/pip install -r art/requirements.txt
+.venv-art/bin/python art/build.py enemy:gobelin --apercu art/out
 ```
 
-`bpy` 5.3.1 pèse environ 1 Go et n'a pas besoin de l'application Blender. Ajoute `.venv-art/` et `art/out/` au
-`.gitignore`. Les scripts doivent **aussi** marcher avec un Blender installé (`blender -b -P art/build.py -- …`).
+### Principe
+
+1. Un modèle est une petite fonction Python qui **sculpte** avec des volumes mathématiques (champs de distance signée) :
+   `ball`, `caps`, `tube`, `lathe`, `slab`… fondus par `.u(autre, k)`, creusés par `.cut()`, tordus par `.bend()` ou `.warp()`.
+2. Le volume devient un maillage fin (marching cubes), que **Blender** réduit au budget demandé.
+3. Chaque sommet est recollé sur la surface exacte, et sa normale est calculée par le volume lui-même. C'est ce qui donne un
+   ombrage **parfaitement lisse** avec peu de triangles.
+4. Couleurs, occlusion et brillance sont peintes par sommet : aucune texture.
+5. Un écrivain GLB maison (positions sur 16 bits) garde les fichiers petits ; Blender (Cycles) rend les planches.
 
 ### Organisation
 
-```
-art/
-  build.py          point d'entrée : python art/build.py [clé…] [--group enemy] [--preview] [--check]
-  lib/
-    palette.py      toutes les couleurs
-    mesh.py         volumes, fusion par remaillage, chanfreins, décimation, touffes, tissus
-    paint.py        dégradés, arêtes, occlusion cuite, ombre teintée
-    rig.py          squelettes types, poids automatiques puis corrigés
-    anim.py         clips écrits en Python (poses clés + courbes), échantillonnage
-    export.py       GLB + attributs + animations, contrôle du contrat (section 5)
-    preview.py      planches de contrôle (Cycles CPU)
-  models/           heros.py soldats.py ennemis_vallee.py ennemis_marais.py ennemis_cendre.py boss.py
-                    armes.py tours_archers.py … tours_camp.py decor.py cartes.py chateaux.py objets.py
-```
+| Fichier | Rôle |
+|---|---|
+| `art/build.py` | point d'entrée : clés, ou groupes `prefixe:` ; `--apercu`, `--sortie`, `-j` ; tient `manifest.json` à jour |
+| `art/lib/sculpt.py` | volumes et opérations |
+| `art/lib/figure.py` | pièces, maillage, réduction, occlusion, peinture |
+| `art/lib/pieces.py`, `batir.py` | briques communes : yeux, poings ; tours, toits de tuiles, planches, rochers, petits habitants |
+| `art/lib/palette.py` | toutes les couleurs |
+| `art/lib/glb.py`, `preview.py` | export compact, planches de contrôle |
+| `art/models/` | les modèles ; `__init__.py` est le catalogue (clé du manifeste → fonction) |
 
-- Un modèle est une fonction courte qui assemble des briques de `lib/`. Même graine, même fichier : une seconde
-  construction doit redonner **le même contenu**.
-- `build.py` ne reconstruit que ce qui a changé et traite les modèles en parallèle, un processus chacun.
-- Les **GLB produits sont commités** dans `packages/client/public/models/` avec `manifest.json` : l'image Docker se
-  construit sans Blender. Les scripts font foi ; on ne retouche jamais un GLB à la main.
-- Scripts `package.json` : `pnpm art`, `pnpm art:preview`, `pnpm art:check`.
+- Même graine, même fichier. Les **GLB produits sont commités** : l'image Docker se construit sans Blender. Les scripts font
+  foi ; on ne retouche jamais un GLB à la main.
+- **Une seule construction à la fois vers le même dossier** (le manifeste est réécrit à la fin).
+- `ECHELLES`, dans `build.py`, grossit les unités pour la caméra haute.
 
 ### Pièges déjà rencontrés (gagne du temps)
 
 | Piège | Solution |
 |---|---|
-| EEVEE fait planter Blender sans écran (`libEGL` absent) | Cycles CPU, pour les planches comme pour la cuisson |
-| Axes : le jeu attend un modèle tourné vers **+Z**, pieds à `y = 0` | dans Blender, regarder vers **−Y** ; l'export convertit positions et normales |
-| Un attribut personnalisé n'est **pas** converti | écrire le pivot dans le repère du jeu : `(x, z, −y)` de Blender |
-| Attribut à 4 valeurs | type `QUATERNION`, exporté tel quel. `FLOAT_COLOR` crée un `COLOR_1` parasite |
-| Sommets dédoublés | couleurs et attributs dans le domaine `POINT`, ombrage lissé, aucun calque UV |
-| Cuisson de l'occlusion | `bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')`, avec un plan de sol temporaire |
-| `action.fcurves` a disparu dans Blender 5 | échantillonner `pose.bones[…].matrix` après `scene.frame_set()` |
-| Draco et Meshopt absents du module pip | compresser après coup avec `@gltf-transform`, puis vérifier que les attributs `_…` ont survécu |
-| three.js met en minuscules les attributs inconnus | `_ANIM` devient `_anim` (déjà géré dans `adopt()`) |
-
-L'**annexe A** est un script complet et testé : 88 lignes, une seconde de calcul, un loup de 1 404 triangles et 45 Ko que
-le jeu actuel charge sans aucune modification. Pars de là pour écrire `lib/`.
+| EEVEE fait planter Blender sans écran (`libEGL` absent) | Cycles CPU |
+| Le `bpy` de pip n'a pas OpenVDB : pas de volumes Blender | volumes calculés en numpy |
+| `lambda` qui réutilise une variable réaffectée : récursion infinie | un nom différent par étape, ou un argument par défaut |
+| Petites pièces anguleuses après réduction | donner plus de poids (`w`) à la pièce ; un minimum par pièce est déjà garanti |
+| Tuiles ou lames déchirées | en faire de vrais volumes épais aux bords ronds, pas du relief sur une surface |
+| Puissance d'un nombre négatif : `NaN`, modèle vide | borner à 0 avant la puissance |
+| 16 attributs au plus par sommet en WebGL | peau, brillance et émission partagent `aSkin` (3 valeurs) |
+| Mousse, herbe et pierre claire « brûlées » par le soleil du jeu | couleurs moins claires dans la palette que sur la planche |
 
 ### Planches de contrôle, obligatoires
 
@@ -201,7 +210,8 @@ sans erreur ne prouve rien sur l'image.
 
 ### Bâtiments, décor, objets : le contrat actuel
 
-Un maillage unique, avec `COLOR_0`, `NORMAL` et `_ANIM = (partie, pivot x, y, z)`. Les parties existent déjà dans le
+Un maillage unique, avec `COLOR_0`, `NORMAL` et `_PART = (pièce, brillance, émission, peau)`, plus la table des pièces
+(partie animée et pivot) dans `extras.parts`. `adoptSculpted()` le lit. Les parties existent déjà dans le
 shader : 8 balancement, 9 rotation, 12 tête orientable, 13 et 14 canons, 15 bras de catapulte, 16 roue, 17 wagonnet,
 18 flamme, 7 couleur d'équipe. Ajoute au besoin des parties à la suite, sans renuméroter.
 
@@ -221,26 +231,31 @@ Remplace l'animation par morceaux rigides :
    personnages.
 5. **Synchronise l'attaque avec la simulation** : l'image d'impact tombe quand les dégâts tombent. S'il manque une
    information, ajoute un événement **à la fin** de l'énumération `Ev` ; il ne doit rien changer à l'état simulé.
-6. Garde l'attribut `_SKIN` (sommets de peau) pour les six couleurs de peau.
+6. Garde le marquage de la peau (`skin=True` sur une pièce) pour les six couleurs de peau.
 
-Pendant la transition, un champ `"rig"` dans le manifeste choisit l'ancien ou le nouveau chemin, et les corrections
+Pendant la transition, le champ `"blender"` du manifeste choisit le nouveau chemin (`adoptSculpted`), et les corrections
 `rightHanded`, `anchorHeld` et `softenShoulders` ne s'appliquent pas aux nouveaux modèles. **À la fin, supprime
 l'ancien chemin et ces trois fonctions.**
 
 ### Budgets
 
-| Élément | Triangles (modèle complet) |
-|---|---|
-| Ennemi courant, soldat | 900 à 1 500 |
-| Gros ennemi, héros | 1 500 à 2 500 |
-| Boss | 4 000 à 6 000 |
-| Tour (niveaux 1 → 5) | 1 000 → 2 500 |
-| Arbre, rocher, herbe | 60 à 500 |
-| Château | 6 000 |
+Le modèle complet n'est affiché qu'en gros plan ; près du sol (accueil, vue du héros), le décor lointain passe en version
+légère (`StaticDecor`). Le jeu en tire seul des versions légères (`LOD_RATIOS`), et une version
+minuscule réservée aux ombres.
 
-Total dans `pnpm bench` : **120 draw calls et 350 000 triangles au plus**, dossier `models/` sous 8 Mo, et moins de 4 Mo
-de modèles à charger pour le premier niveau (ne charge que la distribution de la partie, `LevelDef.roster` ou les
-ennemis de la survie, puis le reste en arrière-plan).
+| Élément | Triangles (modèle complet) | Vu de loin |
+|---|---|---|
+| Ennemi courant, soldat | 9 000 | 900 |
+| Héros, gros ennemi | 12 000 | 1 200 |
+| Boss | 20 000 | 2 000 |
+| Arme | 2 000 à 2 800 | 500 |
+| Tour (niveaux 1 → 5) | 12 000 → 22 000 | 2 400 → 4 400 |
+| Arbre, rocher, herbe | 500 à 2 100 | 100 à 420 |
+| Château | 52 000 | 10 000 |
+
+Total dans `pnpm bench` : **120 draw calls et 350 000 triangles au plus**. Dossier `models/` sous 25 Mo une fois tout refait
+(environ 200 Ko par personnage ou tour), et moins de 6 Mo à charger pour le premier niveau : ne charge que la distribution
+de la partie (`LevelDef.roster` ou les ennemis de la survie), puis le reste en arrière-plan.
 
 `pnpm art:check` échoue si : une clé attendue manque, un budget est dépassé, les pieds ne sont pas à `y = 0`, la hauteur
 ne correspond pas au catalogue, un attribut du contrat est absent, ou **deux modèles ont la même géométrie** (fini les
@@ -343,11 +358,12 @@ habitées** : on voit ceux qui y travaillent, ils visent, rechargent et fêtent 
 ## 7. Rendu
 
 - Corrige d'abord les couleurs (`setTeam`, `Fx.ts`) avec `THREE.Color` et compare avant et après.
-- Lumière : remplace la rampe à trois paliers durs par une rampe douce à deux tons, une ombre colorée par biome et un
-  **liseré de lumière** (Fresnel) sur les unités seulement. C'est lui qui détache une figurine du sol.
+- Lumière : la rampe à trois paliers durs est **déjà remplacée** par une rampe douce, avec un liseré de lumière, un reflet du
+  soleil et du ciel selon la brillance, et l'émission (`LOOK_FRAGMENT` dans `materials.ts`). Reste à colorer l'ombre par
+  biome.
 - Contour fin (coque inversée) sur le héros, les boss et l'élément survolé ou sélectionné, pas sur le reste.
 - Ombre de contact douce sous chaque unité, même quand les ombres portées sont désactivées.
-- Émissif (lave, cristaux, fenêtres la nuit, braises) : un canal, pas une teinte. Halo lumineux facultatif en qualité
+- Émissif (lave, cristaux, fenêtres la nuit, braises) : le canal existe (`emis`). Halo lumineux facultatif en qualité
   haute, seulement si la mesure l'autorise.
 - Sol : garde le shader actuel, accorde ses teintes à la palette, baisse le contraste du bruit, sème de petits objets
   peints près du chemin plutôt que partout.
@@ -433,7 +449,7 @@ un son propre à chaque matière touchée (bois, pierre, os, gelée) et une sign
 5. À la fin de la refonte, supprime `tools/models/`, `tools/higgsfield/`, `art/{enemies,units,towers,decor,castle,props,weapons,builder}.ts`,
    les dépendances devenues inutiles, les GLB morts et les documents `docs/modeles-3d*.md`. Écris `docs/art.md`.
    Vérifie d'abord avec une recherche que plus rien ne s'en sert (les icônes 3D utilisent `builder.ts`).
-6. Répare `pnpm smoke`, puis ajoute une intégration continue GitHub Actions : typecheck, tests, build, `art:check`, smoke,
+6. Ajoute une intégration continue GitHub Actions : typecheck, tests, build, `art:check`, smoke,
    bench. L'intégration continue ne lance pas Blender.
 7. Mets `README.md` à jour, avec les crédits (plus aucun modèle tiers).
 
@@ -445,8 +461,8 @@ Travaille par étapes, un commit par sujet, en gardant le jeu jouable à chaque 
 
 | Étape | Contenu | Terminé quand |
 |---|---|---|
-| **1. Tranche verticale** | `art/lib/`, palette, squelette humanoïde et quadrupède, textures d'os, couleurs et lumière. Modèles : **Samuel, milicien, gobelin, loup, tour d'archers 1 à 3, caserne 1, chêne, sapin, rocher, herbe, grotte, château de la Vallée, le pont**. Niveau 1 jouable avec eux | planches et captures avant/après prêtes, `bench` dans le budget. **ARRÊTE-TOI et montre le résultat : la suite attend l'accord sur le style** |
-| 2. Vallée | le reste des héros, armes, soldats, ennemis de la Vallée, Grôlbak, décor, niveaux 1 à 3 | trois niveaux jouables, entièrement refaits |
+| **1. Tranche verticale** | `art/lib/`, palette, couleurs et lumière. Modèles : voir « Où en est l'étape 1 » ci-dessous. Niveau 1 jouable avec eux | planches et captures avant/après prêtes, `bench` dans le budget. **ARRÊTE-TOI et montre le résultat : la suite attend l'accord sur le style** |
+| 2. Vallée | squelettes humanoïde et quadrupède, textures d'os, le reste des héros, armes, soldats, ennemis de la Vallée, Grôlbak, décor, niveaux 1 à 3 | trois niveaux jouables, entièrement refaits |
 | 3. Tours | les 30 modèles, avec leurs occupants | planche des 30 tours : famille et niveau reconnaissables sans texte |
 | 4. Marais | 7 ennemis, Vasière, décor, niveaux 4 et 5 | idem |
 | 5. Cendre | 6 ennemis, les trois Kessin, décor, niveaux 6 à 8 | idem |
@@ -456,6 +472,16 @@ Travaille par étapes, un commit par sujet, en gardant le jeu jouable à chaque 
 | 9. Âme | section 8 : règles de cartes, vagues écrites, réactions, son | `pnpm balance` et `pnpm tune` relancés, rapport d'équilibrage |
 
 L'ergonomie (7) peut passer avant les biomes si on te le demande : elle ne dépend pas des modèles.
+
+### Où en est l'étape 1
+
+**Fait et visible au niveau 1** : Samuel, milicien, gobelin, loup, brute, sept armes et le bouclier, tours d'archers 1 à 3,
+caserne 1, mages 1, artillerie 1, chênes, sapin, buisson, rocher, fleurs, herbe, emplacements, torches, tonneau, camp, trois
+secrets de la Vallée, grotte, château avec herse et drapeaux, lumière douce, particules rondes.
+
+**Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis, les autres niveaux de tours,
+les mines et les campements, le Marais, la Cendre, les projectiles, l'accueil et les icônes. **Pas commencé** : les vrais
+squelettes et clips (section 5), le repère du pont (section 8).
 
 ### Décisions à faire valider à la fin de l'étape 1
 
@@ -490,100 +516,52 @@ Propose ta recommandation et continue avec elle si personne ne répond, sauf pou
 
 ---
 
-## Annexe A : un modèle complet, testé (le loup)
+## Annexe A : un modèle complet (le loup)
 
-`python loup.py -- loup.glb`, avec le Python de `.venv-art`. Copie le résultat sous
-`packages/client/public/models/enemy-loup.glb` et lance `pnpm dev` : le loup remplace la tête de chien, et ses pattes
-marchent déjà. À lire comme une démonstration de la technique : dans `art/`, ces fonctions vont dans `lib/`, et le loup
-reçoit un vrai squelette.
+Extrait de `art/models/ennemis.py`, tel qu'il est dans le jeu. `python art/build.py enemy:loup --apercu art/out` le
+reconstruit et produit sa planche.
 
 ```python
-import bpy, bmesh, math, random, sys
-from mathutils import Vector, Matrix
-random.seed(7)
-bpy.ops.wm.read_factory_settings(use_empty=True)
-sc=bpy.context.scene; sc.render.engine='CYCLES'; sc.cycles.samples=48
-def lin(h):
-    r=[((h>>s)&255)/255 for s in (16,8,0)]
-    return Vector([c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4 for c in r])
-# avant du modele = -Y Blender (= +Z glTF, sens attendu par le jeu)
-def ell(loc,rad,rot=(0,0,0),sub=3):
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub,radius=1,location=loc,rotation=rot,scale=rad); return bpy.context.object
-def cone(loc,r,h,rot,seg=5,r2=0):
-    bpy.ops.mesh.primitive_cone_add(vertices=seg,radius1=r,radius2=r2,depth=h,location=loc,rotation=rot); return bpy.context.object
-def join(obs,name):
-    bpy.ops.object.select_all(action='DESELECT')
-    for o in obs: o.select_set(True)
-    bpy.context.view_layer.objects.active=obs[0]
-    if len(obs)>1: bpy.ops.object.join()
-    o=bpy.context.object; o.name=name; bpy.ops.object.transform_apply(location=True,rotation=True,scale=True); return o
-def sculpt(o,vox,tris,smooth=6):
-    m=o.modifiers.new('r','REMESH'); m.mode='VOXEL'; m.voxel_size=vox
-    s=o.modifiers.new('s','SMOOTH'); s.factor=.5; s.iterations=smooth
-    bpy.context.view_layer.objects.active=o
-    for n in ('r','s'): bpy.ops.object.modifier_apply(modifier=n)
-    n=sum(len(p.vertices)-2 for p in o.data.polygons)
-    d=o.modifiers.new('d','DECIMATE'); d.ratio=min(1,tris/n); bpy.ops.object.modifier_apply(modifier='d'); return o
-def tuft(p,d,r,l,seg=4):
-    q=Vector(d).to_track_quat('Z','Y'); return cone(Vector(p)+Vector(d).normalized()*l*.4,r,l,q.to_euler(),seg)
-# --- corps d'un seul tenant : volumes fondus par remesh
-B=[ell((0,-.16,.47),(.155,.19,.175)),ell((0,.06,.46),(.125,.2,.135)),ell((0,.25,.47),(.135,.15,.145)),
-   ell((0,-.30,.58),(.115,.13,.135),(.6,0,0)),ell((0,-.42,.68),(.125,.12,.11)),ell((0,-.55,.635),(.062,.12,.052)),
-   ell((.065,-.42,.655),(.06,.07,.06)),ell((-.065,-.42,.655),(.06,.07,.06)),
-   ell((0,.43,.50),(.055,.13,.06),(.35,0,0)),ell((0,.58,.46),(.075,.14,.075),(.2,0,0)),ell((0,.72,.44),(.035,.08,.035))]
-for s in (-1,1):                                             # criniere : meches franches, lisibles de loin
-    for k in range(5):
-        a=k/4; B.append(tuft((s*(.03+.10*a),-.25,.73-.24*a),(s*(.35+.6*a),.75,.45-.55*a),.06,.17))
-B+= [tuft((0,-.08+.11*k,.60-.015*k),(0,.8,.55),.045,.13) for k in range(4)]
-body=sculpt(join(B,'body'),.018,760)
-# --- pattes : objets separes = parties animees (pivot a la hanche)
-def leg(x,y,rear):
-    s=1 if x>0 else -1
-    P=[ell((x,y,.40),(.062,.085 if rear else .07,.12)),ell((x,y+(.035 if rear else 0),.24),(.04,.042,.10),(.25 if rear else 0,0,0)),
-       ell((x,y+(.03 if rear else -.005),.12),(.034,.036,.09)),ell((x,y-.025,.035),(.05,.07,.035))]
-    return sculpt(join(P,'leg'),.016,120,3)
-L=[(leg(.095,-.17,0),1,(.095,-.17,.42)),(leg(-.095,-.17,0),2,(-.095,-.17,.42)),(leg(.095,.26,1),2,(.095,.26,.42)),(leg(-.095,.26,1),1,(-.095,.26,.42))]
-# --- details nets, non remailles
-ears=join([cone((s*.075,-.385,.80),.05,.15,(-.12,s*.28,0),4) for s in (-1,1)],'ears')
-nose=join([ell((0,-.665,.655),(.03,.025,.024),sub=1)],'nose')
-eyes=join([ell((s*.072,-.515,.705),(.024,.018,.03),(0,s*.35,s*.35),sub=1) for s in (-1,1)],'eyes')
-pup=join([ell((s*.077,-.532,.705),(.010,.008,.022),(0,0,s*.35),sub=1) for s in (-1,1)],'pup')
-brow=join([ell((s*.068,-.52,.742),(.046,.024,.014),(0,-s*.5,s*.3),sub=1) for s in (-1,1)],'brow')
-fang=join([cone((s*.034,-.60,.585),.011,.05,(math.pi,0,0),4) for s in (-1,1)],'fang')
-objs=[(body,0,(0,0,0),'fur')]+[(o,p,v,'fur') for o,p,v in L]+[(ears,0,(0,0,0),'ear'),(nose,0,(0,0,0),0x2b2430),(eyes,0,(0,0,0),0xffc93c),(pup,0,(0,0,0),0x2b1a12),(brow,0,(0,0,0),0x3b4259),(fang,0,(0,0,0),0xfff4dc)]
-DOS,FLANC,VENTRE,PATTE=lin(0x454f6b),lin(0x7b89a6),lin(0xd9dbe0),lin(0x343a50)
-def mix(a,b,t): t=max(0,min(1,t)); return a+(b-a)*t
-for o,part,piv,mat in objs:
-    me=o.data; me.shade_smooth()
-    c=me.color_attributes.new('Color','FLOAT_COLOR','POINT'); an=me.attributes.new('_ANIM','QUATERNION','POINT')
-    for v,cv,a in zip(me.vertices,c.data,an.data):
-        p,n=v.co,v.normal
-        if mat=='fur':
-            col=mix(FLANC,DOS,(n.z*.75+(p.z-.50)*3.2)) if n.z>-.2 else FLANC.copy()
-            col=mix(col,VENTRE,(-n.z-.15)*1.6 if p.z>.3 else 0)
-            if p.y<-.47 and p.z<.665: col=mix(col,VENTRE,.85)              # museau clair
-            if part and p.z<.30: col=mix(col,PATTE,(.30-p.z)*5)           # chaussettes sombres
-            if p.y>.62: col=mix(col,VENTRE,(p.y-.62)*8)                    # bout de queue clair
-        elif mat=='ear': col=mix(DOS,lin(0xe59a94),1 if n.y<-.5 else 0)
-        else: col=lin(mat)
-        cv.color=(*col,1)
-        # pivot exprime dans le repere glTF (Y vers le haut) : (x, z, -y)
-        t=(part,piv[0],piv[2],-piv[1]); a.value=t
-w=join([o for o,*_ in objs],'loup')
-me=w.data; me.color_attributes.active_color=me.color_attributes['Color']
-# --- AO cuite dans un attribut, puis fondue avec une ombre teintee (jamais du gris)
-ao=me.color_attributes.new('AO','FLOAT_COLOR','POINT'); me.color_attributes.active_color=ao
-bpy.ops.mesh.primitive_plane_add(size=6); pl=bpy.context.object
-bpy.ops.object.select_all(action='DESELECT'); w.select_set(True); bpy.context.view_layer.objects.active=w
-bpy.ops.object.bake(type='AO',target='VERTEX_COLORS')
-me=w.data; ombre=lin(0x5a4a86)*1.3
-for c,a in zip(me.color_attributes['Color'].data,me.color_attributes['AO'].data):
-    k=min(1,(a.color[0]*1.25)**1.1); c.color=(*[x*(k+(1-k)*o) for x,o in zip(c.color[:3],ombre)],1)
-me.color_attributes.remove(me.color_attributes['AO']); me.color_attributes.active_color=me.color_attributes['Color']
-me.color_attributes.render_color_index=list(me.color_attributes).index(me.color_attributes['Color'])
-z=max(v.co.z for v in me.vertices); print('TRIS',sum(len(p.vertices)-2 for p in me.polygons),'H',round(z,3))
-bpy.data.objects.remove(pl); m=bpy.data.materials.new('m'); me.materials.clear(); me.materials.append(m); me.validate()
-while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])                # pas de texture, donc pas d'UV
-bpy.ops.object.select_all(action='DESELECT'); w.select_set(True)
-bpy.ops.export_scene.gltf(filepath=sys.argv[-1],use_selection=True,export_attributes=True,export_animations=False,export_yup=True,export_vertex_color='ACTIVE')
+def loup():
+    """encolure énorme, gueule ouverte, tout en avant"""
+    P = []
+    dos, clair = lin(LOUP_FONCE), lin(LOUP_CLAIR)
+    c = ball(0.165, 0.185, 0.210, LOUP).at(0, 0.440, 0.12).u(ball(0.130, 0.140, 0.190, LOUP).at(0, 0.420, -0.20), 0.12)
+    c = c.u(ball(0.175, 0.190, 0.150, LOUP).at(0, 0.520, 0.225), 0.08)
+    c = c.u(ball(0.108, 0.100, 0.10, LOUP).at(0, 0.60, 0.31), 0.08)
+    # mèches de la crinière et de l'échine : grosses, rondes, peu nombreuses
+    M = []
+    for a in np.linspace(-2.3, 2.3, 9):
+        x, y = np.sin(a) * 0.165, 0.525 + np.cos(a) * 0.18
+        M.append(caps((x * 0.75, 0.525 + (y - 0.525) * 0.75, 0.235), (x * 1.32, 0.52 + (y - 0.52) * 1.28, 0.085), 0.062, 0.006))
+    for z, h in ((0.02, 0.10), (-0.11, 0.085), (-0.23, 0.07)): M.append(caps((0, 0.55, z + 0.03), (0, 0.555 + h, z - 0.085), 0.055, 0.006))
+    c = c.u(union(*M, k=0.02).col(LOUP), 0.035)
+    peint = lambda Q, k: mix(mix(k, dos[None], 0.85 * smooth(0.52, 0.72, Q[:, 1] - 0.15 * np.abs(Q[:, 0]))), clair[None], np.clip(smooth(0.42, 0.29, Q[:, 1]) + 0.9 * smooth(0.27, 0.34, Q[:, 2]) * smooth(0.56, 0.44, Q[:, 1]), 0, 1))
+    P += [Part(c.paint(peint), 0.12, w=2.6, h=0.013)]
+    # tête
+    t = ball(0.150, 0.130, 0.140, LOUP).at(0, 0.640, 0.400).u(ball(0.075, 0.075, 0.09, LOUP).at(0.095, 0.600, 0.375).mir(), 0.05)
+    t = t.u(caps((0, 0.625, 0.480), (0, 0.612, 0.610), 0.080, 0.052, LOUP), 0.05)
+    t = t.u(cone((0.105, 0.585, 0.37), (0.215, 0.535, 0.275), 0.060, 0.008).mir().col(LOUP), 0.03)
+    or_ = caps((0.085, 0.720, 0.370), (0.135, 0.905, 0.325), 0.066, 0.010, LOUP).cut(caps((0.092, 0.745, 0.415), (0.128, 0.86, 0.375), 0.034, 0.008), 0.012, 0xC98AA0)
+    t = t.u(or_.mir(), 0.025)
+    t = t.paint(lambda Q, k: mix(mix(k, dos[None], 0.8 * smooth(0.68, 0.78, Q[:, 1])), clair[None], np.clip(smooth(0.635, 0.585, Q[:, 1] + 0.02 * np.sin(Q[:, 0] * 30)) + smooth(0.055, 0.04, np.hypot(np.abs(Q[:, 0]) - 0.058, Q[:, 1] - 0.728)) * (Q[:, 2] > 0.45), 0, 1)))
+    P += [Part(t, 0.2, w=1.8, h=0.010)]
+    m = caps((0, 0.545, 0.455), (0, 0.515, 0.575), 0.060, 0.040, LOUP_CLAIR).cut(caps((0, 0.590, 0.46), (0, 0.552, 0.60), 0.052, 0.030), 0.008, BOUCHE)
+    P += [Part(m, 0.2, w=0.8, h=0.008)]
+    P += [Part(caps((0, 0.555, 0.47), (0, 0.532, 0.600), 0.034, 0.022, LANGUE).etire(1, 1, 1), 0.7, w=0.5, h=0.007)]
+    d = cone((0.036, 0.582, 0.612), (0.036, 0.528, 0.622), 0.015, 0.003).u(cone((0.052, 0.582, 0.555), (0.052, 0.545, 0.560), 0.012, 0.003)).u(cone((0.029, 0.528, 0.588), (0.030, 0.568, 0.598), 0.011, 0.003)).mir()
+    P += [Part(d.col(BLANC), 0.7, w=0.7, h=0.005, ao=0.3)]
+    P += [Part(ball(0.036, 0.028, 0.030, NOIR).at(0, 0.652, 0.655), 0.95, w=0.5, h=0.006)]
+    P += yeux(0.068, 0.683, 0.500, 0.036, iris=None, blanc=IRIS_JAUNE, tourne=24, paupiere=LOUP_FONCE, colere=0.75, ferme=0.30)
+    q = tube([(0, 0.46, -0.34), (0, 0.49, -0.47), (0, 0.60, -0.58), (0, 0.74, -0.61)], [0.045, 0.082, 0.088, 0.012], LOUP)
+    P += [Part(q.paint(lambda Q, k: mix(mix(k, dos[None], 0.5), clair[None], smooth(0.60, 0.68, Q[:, 1]))), 0.12, w=1.0, h=0.011)]
+    # pattes : trot en diagonale
+    for x, z, part, av in ((0.105, 0.20, JAMBE_G, 1), (-0.105, 0.20, JAMBE_D, 1), (0.10, -0.245, JAMBE_D, 0), (-0.10, -0.245, JAMBE_G, 0)):
+        if av: v = caps((0, 0.40, 0), (0, 0.22, -0.02), 0.075, 0.048).u(caps((0, 0.22, -0.02), (0, 0.06, 0.0), 0.048, 0.044), 0.03)
+        else: v = ball(0.078, 0.115, 0.105).at(0, 0.36, 0.02).u(caps((0, 0.27, 0.02), (0, 0.175, -0.06), 0.055, 0.042), 0.04).u(caps((0, 0.175, -0.06), (0, 0.06, -0.01), 0.042, 0.042), 0.02)
+        v = v.u(ball(0.058, 0.042, 0.078).at(0, 0.040, 0.028), 0.03)
+        for a in (-0.028, 0.0, 0.028): v = v.u(ball(0.020, 0.022, 0.026).at(a, 0.026, 0.092 - abs(a) * 0.3), 0.008)
+        v = v.inter(half((0, -1, 0), 0), 0.01).col(LOUP).paint(lambda Q, k: mix(k, clair[None], smooth(0.17, 0.09, Q[:, 1])))
+        P += [Part(v.at(x, 0, z), 0.15, part=part, pivot=(x, 0.40, z), w=0.9, h=0.011)]
+    return dict(parts=P, tris=9000)
 ```

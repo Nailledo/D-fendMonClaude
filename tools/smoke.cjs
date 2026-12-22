@@ -12,6 +12,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:3000';
   const join = async (name) => {
     const page = await (await browser.newContext({ viewport: { width: 1000, height: 640 } })).newPage();
     page.on('pageerror', (e) => errors.push(name + ': ' + e.message));
+    // sans la fenêtre du premier lancement, qui recouvre le menu
+    await page.addInitScript(() => localStorage.setItem('dfend.skinChosen2', 'true'));
     await page.goto(URL);
     await page.waitForTimeout(1200);
     await page.click('text=Multijoueur');

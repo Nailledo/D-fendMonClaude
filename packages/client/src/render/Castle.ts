@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Biome } from '@dfend/shared';
 import { PORTCULLIS_LIFT, castleGeometry } from '../art/castle';
+import { K, model } from '../art/models';
 import { settings } from '../settings';
 import type { Fx } from './Fx';
 import { InstPool } from './InstPool';
@@ -20,6 +21,8 @@ export class Castle {
   private c: number;
   private s: number;
   private yaw: number;
+  /** couleur des bannières et des drapeaux */
+  private team: number;
   /** herse : hauteur, vitesse */
   private lift = 0;
   private liftV = 0;
@@ -35,10 +38,13 @@ export class Castle {
    */
   constructor(parent: THREE.Object3D, biome: Biome, readonly x: number, readonly z: number, readonly dx: number, readonly dz: number, low = false) {
     const g = castleGeometry(biome, low);
-    this.body = new InstPool(g.body, 1, parent, settings.shadows);
-    this.gate = new InstPool(g.portcullis, 1, parent, settings.shadows);
-    this.flagPool = new InstPool(g.flag, g.flags.length, parent, false);
-    this.flags = g.flags;
+    // château sculpté s'il existe pour ce biome : mêmes repères, toits un peu plus bas que ceux de l'art en code
+    const body = model(K.castle(biome, low))?.geo;
+    this.team = body ? 0x2f6fe4 : 0x1e3a8a;
+    this.body = new InstPool(body ?? g.body, 1, parent, settings.shadows);
+    this.gate = new InstPool((body && model(K.portcullis)?.geo) ?? g.portcullis, 1, parent, settings.shadows);
+    this.flagPool = new InstPool((body && model(K.flag)?.geo) ?? g.flag, g.flags.length, parent, false);
+    this.flags = body ? g.flags.map(([x, y, z, k]) => [x, y - 0.43, z, k]) : g.flags;
     this.chimneys = g.chimneys;
     // façade (+z local) tournée vers la carte, à l'opposé de la direction d'entrée
     this.yaw = Math.atan2(-dx, -dz);
@@ -82,7 +88,7 @@ export class Castle {
 
     this.body.begin();
     const b = this.body.push(this.x + ox, 0, this.z + oz, this.yaw, 1);
-    this.body.setTeam(b, 0x1e3a8a);
+    this.body.setTeam(b, this.team);
     if (this.hurt > 0) this.body.setTint(b, 1, 0.25, 0.15, this.hurt * 0.2);
     this.body.end();
 
@@ -96,7 +102,7 @@ export class Castle {
     this.flags.forEach(([lx, ly, lz, sc], i) => {
       const wind = Math.sin(time * 1.9 + i * 1.7) * 0.28 + Math.sin(time * 4.3 + i) * 0.08 + this.shake * Math.sin(time * 30 + i) * 0.3;
       const f = this.flagPool.push(this.wx(lx, lz) + ox, ly, this.wz(lx, lz) + oz, this.yaw + 0.9 + wind, sc);
-      this.flagPool.setTeam(f, 0x1e3a8a);
+      this.flagPool.setTeam(f, this.team);
     });
     this.flagPool.end();
 

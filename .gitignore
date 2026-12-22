@@ -9,3 +9,8 @@ tools/out
 tools/out-bench.png
 /data/
 assets/models-src/
+
+# ateliers Blender (art/) : environnement Python et rendus de contrôle
+/.venv-art
+/art/out/
+__pycache__/

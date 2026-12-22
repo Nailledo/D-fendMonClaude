@@ -43,7 +43,7 @@ class App {
       if (!document.hidden) {
         if (this.game) this.game.update(dt);
         else if (this.title) this.title.update(dt);
-        applyLods(this.renderer.pixelsPerUnit(), tuning().lodBias);
+        applyLods(this.renderer.pixelsPerUnit(), tuning().lodBias, this.renderer.lodView());
         this.renderer.render();
         this.dynamicResolution((now - this.frameStart) / 1000);
       }

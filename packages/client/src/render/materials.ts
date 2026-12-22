@@ -1,11 +1,19 @@
 import * as THREE from 'three';
 
-/** Rampe de lumière toon à 3 paliers. */
+/**
+ * Rampe de lumière douce : l'ombre glisse vers la lumière sans marche visible (les trois paliers
+ * d'avant dessinaient des bandes dures sur les volumes ronds).
+ */
 function gradientMap(): THREE.DataTexture {
-  const data = new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]);
-  const t = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-  t.minFilter = THREE.NearestFilter;
-  t.magFilter = THREE.NearestFilter;
+  const n = 128, data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1), t = Math.min(1, Math.max(0, (x - 0.28) / 0.54));
+    data.fill(Math.round(255 * (0.3 + 0.7 * t * t * (3 - 2 * t))), i * 4, i * 4 + 3);
+    data[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat);
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
   t.needsUpdate = true;
   return t;
@@ -34,7 +42,7 @@ attribute vec3 iTeam;
 /** pose : x = geste ponctuel (0..1 : tir, sort), y = recul au coup (1 → 0), z = roulis (rad), w = vie (0 statique, 0..1 apparition, -1..0 mort) */
 attribute vec4 iPose;
 /** peau : sommets marqués (aSkin) × couleur de peau de l'instance (iSkin) */
-attribute float aSkin;
+attribute vec3 aSkin;
 attribute vec3 iSkin;
 uniform float uTime;
 float easeBack(float p) { float q = p - 1.0; return 1.0 + 2.70158 * q * q * q + 1.70158 * q * q; }
@@ -330,8 +338,10 @@ vec3 transformed = vec3(position);
 
 const COLOR_PATCH = /* glsl */ `
 #include <color_vertex>
-vColor.rgb *= mix(vec3(1.0), iSkin, aSkin);
-if (aAnim.x > 6.5 && aAnim.x < 7.5) vColor.rgb = iTeam;
+vColor.rgb *= mix(vec3(1.0), iSkin, aSkin.x);
+vLook = aSkin.yz;
+// couleur du joueur ; sur un modèle sculpté, l'ombrage peint du tissu est conservé
+if (aAnim.x > 6.5 && aAnim.x < 7.5) vColor.rgb = aSkin.y > 0.0 ? vColor.rgb * pow(iTeam, vec3(1.9)) * 1.15 : iTeam;
 vColor.rgb = mix(vColor.rgb, iTint.rgb, abs(iTint.a));
 // teinte d'opacité négative : modèle tramé (à moitié transparent : ennemi camouflé)
 vDither = iTint.a < 0.0 ? 1.0 : 0.0;
@@ -342,6 +352,46 @@ if (iPose.x > 0.0 && iPose.w != 0.0) vColor.rgb += vec3(0.35, 0.3, 0.15) * sin(3
 `;
 
 /**
+ * Matières des modèles sculptés (vLook = brillance, lumière propre) : reflet du soleil et du ciel sur le métal poli,
+ * liseré clair qui détache la silhouette du sol, lueur des fenêtres et des cristaux.
+ */
+const LOOK_FRAGMENT = /* glsl */ `
+{
+  vec3 lookV = normalize(vViewPosition);
+  float lookF = 1.0 - clamp(dot(normal, lookV), 0.0, 1.0);
+  vec3 lookUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  float lookSky = 0.5 + 0.5 * dot(normal, lookUp);
+  outgoingLight += diffuseColor.rgb * (0.36 * lookF * lookF * lookF * lookSky) + vec3(0.03, 0.04, 0.06) * lookF * lookF * lookSky;
+  #if NUM_DIR_LIGHTS > 0
+  if (vLook.x > 0.02) {
+    vec3 lookL = directionalLights[0].direction;
+    float g = vLook.x * vLook.x;
+    float spec = pow(max(dot(normal, normalize(lookL + lookV)), 0.0), mix(10.0, 70.0, vLook.x));
+    float refl = smoothstep(0.15, 0.95, dot(reflect(-lookV, normal), lookUp));
+    outgoingLight += directionalLights[0].color * spec * g * 0.26;
+    outgoingLight = mix(outgoingLight, outgoingLight * (0.80 + 0.50 * refl), g);
+  }
+  #endif
+  outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.15, vLook.y);
+}
+#include <opaque_fragment>`;
+
+/** Matériau d'un modèle posé seul (portraits, icônes) : mêmes matières, sans animation. */
+export function portraitMaterial(map: THREE.Texture | null = null, team = 0x2f6fe4): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), ...(map ? { map } : {}) });
+  const c = new THREE.Color(team);
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec2 vLook;\nattribute vec3 aSkin;\nattribute vec4 aAnim;\n' + shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+vLook = aSkin.yz;
+if (aSkin.y > 0.0 && aAnim.x > 6.5 && aAnim.x < 7.5) vColor.rgb *= vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)});`);
+    shader.fragmentShader = 'varying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT);
+  };
+  if (map?.userData.cutout) { m.alphaTest = 0.5; m.side = THREE.DoubleSide; }
+  m.customProgramCacheKey = () => `portrait-${team}-${map ? 1 : 0}`;
+  return m;
+}
+
+/**
  * Matériau des entités instanciées : animation procédurale dans le vertex shader.
  * Avec `map` (modèles importés), la texture est multipliée par les couleurs de sommets
  * (occlusion cuite, teinte, flash) ; sans, les couleurs de sommets font tout.
@@ -350,8 +400,8 @@ export function animMaterial(map: THREE.Texture | null = null): THREE.MeshToonMa
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), ...(map ? { map } : {}) });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
-    shader.vertexShader = 'varying float vDither;\n' + ANIM_HEAD + shader.vertexShader.replace('#include <begin_vertex>', ANIM_BEGIN).replace('#include <color_vertex>', COLOR_PATCH);
-    shader.fragmentShader = 'varying float vDither;\n' + shader.fragmentShader.replace(
+    shader.vertexShader = 'varying float vDither;\nvarying vec2 vLook;\n' + ANIM_HEAD + shader.vertexShader.replace('#include <begin_vertex>', ANIM_BEGIN).replace('#include <color_vertex>', COLOR_PATCH);
+    shader.fragmentShader = 'varying float vDither;\nvarying vec2 vLook;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', LOOK_FRAGMENT).replace(
       '#include <clipping_planes_fragment>',
       '#include <clipping_planes_fragment>\nif (vDither > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;',
     );

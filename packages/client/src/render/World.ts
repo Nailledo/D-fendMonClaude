@@ -191,7 +191,7 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   const liq = liquidMaterial(theme.liquid);
   for (const [px, pz, r] of pools) {
     // rive irrégulière : rayon modulé par du bruit, anneaux concentriques pour le dégradé
-    const seg = 48, rings = 6, R = r + 0.4;
+    const seg = 112, rings = 6, R = r + 0.4;
     const verts: number[] = [0, 0, 0], edges: number[] = [0], idx: number[] = [];
     for (let k = 1; k <= rings; k++) for (let a = 0; a < seg; a++) {
       const ang = (a / seg) * Math.PI * 2, f = k / rings;
@@ -285,6 +285,16 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
       items.get(key)!.push({ x, y: 0.02, z, yaw: rng.next() * Math.PI * 2, s: (DECOR_SIZE[name]?.[1] ?? 0.45) * rng.range(0.8, 1.2) });
     }
   }
+  // buissons au pied de la grotte : ils habillent la jonction entre le rocher et la colline
+  if (model(K.spawn(def.biome)) && DECOR[def.biome].outer.some(([n]) => n === 'buisson')) for (const e of entries) for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+    const out = i * 1.05 - 0.9, off = side * rng.range(2.9, 3.5);
+    const x = e.x + e.ox * out - e.oz * off, z = e.z + e.oz * out + e.ox * off;
+    const ix = Math.round((x + W / 2) / (W / SX)), iz = Math.round((z + H / 2) / (H / SZ));
+    const hy = heights[Math.max(0, Math.min(heights.length - 1, iz * (SX + 1) + ix))] ?? 0;
+    const key = 'buisson|' + (i % 3);
+    if (!items.has(key)) items.set(key, []);
+    items.get(key)!.push({ x, y: Math.max(hy, 0) - 0.12, z, yaw: rng.next() * Math.PI * 2, s: rng.range(0.95, 1.5) });
+  }
   for (const [key, list] of items) {
     const [name, v] = key.split('|');
     const big = /chene|sapin|saule|basalte|pic|arbre/.test(name);
@@ -297,14 +307,14 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   // sortie vers la caméra (bas de l'écran) : château bas, pour ne pas masquer la carte
   const castle = new Castle(group, def.biome, castleAt.x, castleAt.z, castleAt.dx, castleAt.dz, castleAt.dz > 0.5 && !opts.surround);
   // galerie construite en code (taillée pour la colline du terrain), ouverture tournée vers la carte
-  const spawnPool = new InstPool(spawnGeometry(def.biome), entries.length, group, settings.shadows);
+  const spawnPool = new InstPool(model(K.spawn(def.biome))?.geo ?? spawnGeometry(def.biome), entries.length, group, settings.shadows);
   spawnPool.begin();
   for (const e of entries) spawnPool.push(e.x, 0, e.z, Math.atan2(-e.ox, -e.oz), 1);
   spawnPool.end();
 
   // ------------------------------------------------ emplacements
-  const slotPool = new InstPool(slotGeometry(false), map.slots.length, group, false);
-  const lockedPool = new InstPool(slotGeometry(true), map.slots.length, group, false);
+  const slotPool = new InstPool(model(K.slot(false))?.geo ?? slotGeometry(false), map.slots.length, group, false);
+  const lockedPool = new InstPool(model(K.slot(true))?.geo ?? slotGeometry(true), map.slots.length, group, false);
   slotPool.mesh.receiveShadow = true;
 
   const heightAt = (x: number, z: number) => {
