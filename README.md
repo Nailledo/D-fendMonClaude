@@ -36,7 +36,7 @@ pnpm start        # http://localhost:3000
 | `pnpm balance` | Rapport d’équilibrage : des bots jouent chaque niveau pour 1 à 4 joueurs |
 | `pnpm families` | Compare les familles de tours : un bot ne construit qu’une seule famille, en solo |
 | `pnpm tune` | Recalibre automatiquement les niveaux (long) |
-| `pnpm bench` | Benchmark de rendu sur une scène de stress (~400 ennemis) ; `-- --gpu` pour utiliser la carte graphique, `-- --fp` pour la même scène vue par les yeux du héros |
+| `pnpm bench` | Benchmark de rendu sur une scène de stress (~400 ennemis) ; `-- --gpu` pour utiliser la carte graphique, `-- --fp` pour la même scène vue par les yeux du héros, `-- --qualite=haut` pour choisir la qualité |
 | `pnpm smoke` | Test de fumée multijoueur dans un vrai navigateur (2 joueurs, construction, une vague) |
 | `pnpm models:prompts` | Régénère `docs/modeles-3d.md` (liste des modèles à produire dans Higgsfield, prompts et réglages) |
 | `pnpm models:bake` | Cuit les GLB de `assets/models-src/` vers `packages/client/public/models/` (décimation, textures, animation) |

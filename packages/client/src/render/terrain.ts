@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { allege } from '../art/models';
 import { TORCH_R, type Biome } from '@dfend/shared';
 import { CLOUD_GLSL, CLOUD_TINT, LAMPS, uniforms } from './materials';
 
@@ -333,27 +334,9 @@ const LOOKS: Record<Biome, Look> = {
 /** Distance horizontale parcourue par l'ombre d'un bord d'herbe (soleil fixe du jeu, un peu exagérée). */
 const SHADE = [-0.33, 0.29];
 
-/** Sol : tout est peint par pixel à partir des champs de `Ground`. */
-export function terrainMaterial(fog: number, biome: Biome, ground: Ground): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const c = (h: number) => ({ value: new THREE.Color(h) });
-  const L = LOOKS[biome];
-  m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {
-      uTime: uniforms.uTime, uAmb: uniforms.uAmb, uLamps: uniforms.uLamps, uMask: { value: ground.mask }, uBounds: { value: new THREE.Vector4(...ground.bounds) },
-      uTexel: { value: new THREE.Vector2(1 / ground.nx, 1 / ground.nz) },
-      uG0: c(L.grass[0]), uG1: c(L.grass[1]), uG2: c(L.grass[2]), uG3: c(L.grass[3]),
-      uD0: c(L.dirt[0]), uD1: c(L.dirt[1]), uD2: c(L.dirt[2]), uStone: c(L.stone), uSand: c(L.sand),
-      uR0: c(L.rock[0]), uR1: c(L.rock[1]), uF0: c(L.flowers[0]), uF1: c(L.flowers[1]), uF2: c(L.flowers[2]),
-      uEdge: { value: new THREE.Color(fog).multiplyScalar(0.9) },
-    });
-    shader.vertexShader = 'varying vec3 vWorldP;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = `varying vec3 vWorldP;
-uniform float uTime; uniform sampler2D uMask; uniform vec4 uBounds; uniform vec2 uTexel;
-uniform vec4 uAmb; uniform vec4 uLamps[${LAMPS}]; ${CLOUD_GLSL}
-uniform vec3 uG0, uG1, uG2, uG3, uD0, uD1, uD2, uStone, uSand, uR0, uR1, uF0, uF1, uF2, uEdge;
-${NOISE}
-vec4 gField(vec2 wp) { return texture2D(uMask, ((wp - uBounds.xy) / uBounds.zw * (1.0 - uTexel)) + 0.5 * uTexel); }
+/** ce que le sol montre de sa couleur, de son relief et de ce qui bouge (braises, flaques) */
+const paint = (biome: Biome) => (/* glsl */ `
+vec4 gField(vec2 wp) { return textureLod(uMask, ((wp - uBounds.xy) / uBounds.zw * (1.0 - uTexel)) + 0.5 * uTexel, 0.0); }
 /** touffes peintes : trois brins en éventail, x = présence, y = du pied (0) à la pointe (1) */
 vec2 gTuft(vec2 p, float density) {
   vec2 c = floor(p), f = fract(p);
@@ -369,8 +352,9 @@ vec2 gTuft(vec2 p, float density) {
   }
   return vec2(best, clamp(q.y / 0.42, 0.0, 1.0));
 }
-` + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
-  vec2 wp = vWorldP.xz;
+/** col : couleur ; slope : pente (relief et pierres) ; live : ce qui bouge avec le temps (braises, flaques) */
+void tPaint(vec2 wp, float wy, out vec3 col, out vec2 slope, out vec2 live) {
+  live = vec2(0.0);
   vec4 fd = gField(wp);
   // pentes lues dans les champs : le modelé ne dépend pas de la finesse du maillage
   const float hs = 0.25;
@@ -385,8 +369,6 @@ vec2 gTuft(vec2 p, float density) {
   float bowlSlope = 0.55 * (1.0 - smoothstep(-0.5, 0.35, pool)) * step(e, 0.05);
   vec2 slope2 = vec2(fx.b, fz.b) + vec2(fx.r, fz.r) * lipSlope + vec2(fx.g, fz.g) * bowlSlope;
   float steep = 1.0 - 1.0 / sqrt(1.0 + fx.b * fx.b + fz.b * fz.b);
-  vec3 emit = vec3(0.0);
-
   // ================ herbe : nappes peintes, touffes, fleurettes
   float g1 = tBlob(wp * 0.13), g2 = tBlob(wp * 0.31 + 9.0);
   vec3 grass = mix(uG2, uG0, smoothstep(0.24, 0.50, g1));
@@ -416,12 +398,12 @@ vec2 gTuft(vec2 p, float density) {
   grass = mix(uG2 * 0.62, grass, smoothstep(-0.02, 0.17, e));
 
   // ================ collines : même herbe, plus dense vers le haut ; roche peinte sur les pentes raides
-  grass = mix(grass, mix(uG2, uG0, 0.35 + 0.3 * g2), smoothstep(0.8, 4.0, vWorldP.y) * 0.6);
+  grass = mix(grass, mix(uG2, uG0, 0.35 + 0.3 * g2), smoothstep(0.8, 4.0, wy) * 0.6);
   float cliff = smoothstep(0.52, 0.60, steep + (tNoise(wp * 0.9) - 0.5) * 0.10);
   if (cliff > 0.0) {
     // gros blocs ronds empilés : creux violets, dessus éclairé, mousse sur les épaules
     float u = abs(fx.b) > abs(fz.b) ? wp.y : wp.x;
-    vec4 rk = tCells(vec2(u * 0.62, vWorldP.y * 0.80 + u * 0.10), 0.0);
+    vec4 rk = tCells(vec2(u * 0.62, wy * 0.80 + u * 0.10), 0.0);
     vec3 rock = mix(uR0, uR1, clamp(0.30 + 0.45 * tHash(rk.zw) + 0.35 * (1.0 - smoothstep(0.0, 0.55, rk.y)), 0.0, 1.0));
     rock *= mix(0.62, 1.0, smoothstep(0.0, 0.16, rk.x));
     grass = mix(grass, rock, cliff);
@@ -458,8 +440,146 @@ vec2 gTuft(vec2 p, float density) {
   dirt *= mix(vec3(1.0), vec3(0.62, 0.52, 0.66), shade);
 
   float onGrass = smoothstep(-0.03, 0.03, e);
-  vec3 col = mix(dirt, grass, onGrass);
+  col = mix(dirt, grass, onGrass);
   BIOME_PAINT
+  slope = slope2 + bump;
+}
+`).replace('BIOME_PAINT', PAINT[biome]).replace(/FLOWERS/g, biome === 'vallee' ? '0.20' : biome === 'marais' ? '0.09' : '0.0').replace('calm);\n  grass', biome === 'cendre' ? 'calm * 0.0);\n  grass' : 'calm);\n  grass');
+
+const PAINT_UNIFORMS = 'uniform sampler2D uMask; uniform vec4 uBounds; uniform vec2 uTexel;\nuniform vec3 uG0, uG1, uG2, uG3, uD0, uD1, uD2, uStone, uSand, uR0, uR1, uF0, uF1, uF2;';
+
+function paintUniforms(biome: Biome, ground: Ground): Record<string, THREE.IUniform> {
+  const c = (h: number) => ({ value: new THREE.Color(h) });
+  const L = LOOKS[biome];
+  return {
+    uMask: { value: ground.mask }, uBounds: { value: new THREE.Vector4(...ground.bounds) }, uTexel: { value: new THREE.Vector2(1 / ground.nx, 1 / ground.nz) },
+    uG0: c(L.grass[0]), uG1: c(L.grass[1]), uG2: c(L.grass[2]), uG3: c(L.grass[3]),
+    uD0: c(L.dirt[0]), uD1: c(L.dirt[1]), uD2: c(L.dirt[2]), uStone: c(L.stone), uSand: c(L.sand),
+    uR0: c(L.rock[0]), uR1: c(L.rock[1]), uF0: c(L.flowers[0]), uF1: c(L.flowers[1]), uF2: c(L.flowers[2]),
+  };
+}
+
+/**
+ * Sol peint une fois pour toutes : la peinture (herbe, touffes, fleurs, pierres, falaises) coûtait à elle seule 40 % de chaque
+ * image alors qu'elle ne bouge jamais. Elle est rendue au chargement dans deux textures couvrant la zone de jeu :
+ *   couleur (rVB) et premier canal animé (A) ; pente (RV) et second canal animé (B), à demi-résolution.
+ * Le shader du sol les lit, et ne repeint par pixel que ce que l'on regarde de plus près que la texture ne le permet.
+ */
+class BakedGround {
+  private col: THREE.WebGLRenderTarget;
+  private rel: THREE.WebGLRenderTarget;
+  private fresh = true;
+  /** x, z du coin, et 1 / taille */
+  readonly box: THREE.Vector4;
+  /** points de texture par unité de monde */
+  readonly density: number;
+  private lost = () => { this.fresh = true; };
+  private canvas: HTMLCanvasElement | null = null;
+
+  constructor(private biome: Biome, private ground: Ground, hw: number, hh: number, width: number) {
+    const w = hw * 2, h = hh * 2, height = Math.round((width * h) / w / 4) * 4;
+    this.box = new THREE.Vector4(-hw, -hh, 1 / w, 1 / h);
+    this.density = width / w;
+    const t = (k: number, srgb: boolean) => new THREE.WebGLRenderTarget(width / k, height / k, {
+      depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4,
+      colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace,
+    });
+    this.col = t(1, true);
+    this.rel = t(2, false);
+  }
+
+  get maps() { return [this.col.texture, this.rel.texture]; }
+
+  /** Peint les deux textures si elles ne le sont pas encore (ou plus : carte graphique réinitialisée). */
+  render(gl: THREE.WebGLRenderer) {
+    if (!this.fresh) return;
+    this.fresh = false;
+    if (!this.canvas) { this.canvas = gl.domElement; this.canvas.addEventListener('webglcontextrestored', this.lost); }
+    const mat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false, name: 'sol-peint-' + this.biome,
+      uniforms: { ...paintUniforms(this.biome, this.ground), uRelief: { value: this.ground.relief }, uBox: { value: this.box }, uOut: { value: 0 } },
+      vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `varying vec2 vUv;
+uniform sampler2D uRelief; uniform vec4 uBox; uniform float uOut;
+${PAINT_UNIFORMS}
+${NOISE}${paint(this.biome)}
+void main() {
+  vec2 wp = uBox.xy + vUv / uBox.zw, slope, live;
+  vec3 col;
+  float wy = textureLod(uRelief, ((wp - uBounds.xy) / uBounds.zw * (1.0 - uTexel)) + 0.5 * uTexel, 0.0).r;
+  tPaint(wp, wy, col, slope, live);
+  gl_FragColor = uOut < 0.5 ? vec4(col, live.x) : vec4(slope / (1.0 + abs(slope)) * 0.5 + 0.5, live.y, 1.0);
+}`,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), stage = new THREE.Scene(), cam = new THREE.Camera();
+    quad.frustumCulled = false;
+    stage.add(quad);
+    const target = gl.getRenderTarget(), auto = gl.shadowMap.autoUpdate, clear = gl.autoClear;
+    gl.shadowMap.autoUpdate = false;
+    gl.autoClear = false;
+    [this.col, this.rel].forEach((t, i) => {
+      mat.uniforms.uOut.value = i;
+      gl.setRenderTarget(t);
+      gl.render(stage, cam);
+    });
+    gl.setRenderTarget(target);
+    gl.shadowMap.autoUpdate = auto;
+    gl.autoClear = clear;
+    quad.geometry.dispose();
+    mat.dispose();
+  }
+
+  dispose() {
+    this.canvas?.removeEventListener('webglcontextrestored', this.lost);
+    this.col.dispose();
+    this.rel.dispose();
+  }
+}
+
+/** Largeur de la texture du sol peint selon la qualité ; en ultra, tout reste peint par pixel (écrans très denses). */
+const BAKED_WIDTH = { bas: 2048, moyen: 3072, haut: 4096, ultra: 0 } as const;
+
+/** Sol : maillage peint à partir des champs de `Ground`. `hw`, `hh` : demi-étendue de la zone de jeu. */
+export function groundMesh(fog: number, biome: Biome, ground: Ground, hw: number, hh: number, quality: keyof typeof BAKED_WIDTH) {
+  const width = BAKED_WIDTH[quality];
+  const baked = width ? new BakedGround(biome, ground, hw + 10, hh + 10, width) : null;
+  // l'ombrage est calculé point par point (voir `paint`) : le maillage ne porte que la hauteur, un centimètre d'écart ne se voit pas
+  const mesh = new THREE.Mesh(allege(ground.mesh(), 0.01), terrainMaterial(fog, biome, ground, baked));
+  if (baked) mesh.onBeforeRender = (gl) => baked.render(gl);
+  mesh.userData.dispose = () => { baked?.dispose(); ground.mask.dispose(); ground.relief.dispose(); };
+  return mesh;
+}
+
+function terrainMaterial(fog: number, biome: Biome, ground: Ground, baked: BakedGround | null): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, paintUniforms(biome, ground), {
+      uTime: uniforms.uTime, uAmb: uniforms.uAmb, uLamps: uniforms.uLamps, uEdge: { value: new THREE.Color(fog).multiplyScalar(0.9) },
+    }, baked ? { uCol: { value: baked.maps[0] }, uRel: { value: baked.maps[1] }, uBox: { value: baked.box }, uNet: { value: 1 / baked.density } } : {});
+    shader.vertexShader = 'varying vec3 vWorldP;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = `varying vec3 vWorldP;
+uniform float uTime; uniform vec4 uAmb; uniform vec4 uLamps[${LAMPS}]; uniform vec3 uEdge;
+${PAINT_UNIFORMS}
+${baked ? 'uniform sampler2D uCol, uRel; uniform vec4 uBox; uniform float uNet;' : ''}
+${CLOUD_GLSL}${NOISE}${paint(biome)}` + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
+  vec2 wp = vWorldP.xz;
+  vec3 col, emit = vec3(0.0);
+  vec2 slope, live;
+  ${baked ? /* glsl */ `
+  vec2 bu = (wp - uBox.xy) * uBox.zw;
+  vec4 b0 = texture2D(uCol, bu), b1 = texture2D(uRel, bu);
+  // 0 : la texture suffit ; 1 : trop près, ou hors de la zone peinte
+  float px = min(length(dFdx(wp)), length(dFdy(wp))) / uNet;
+  vec2 rim = abs(bu - 0.5);
+  float fine = max(1.0 - smoothstep(0.62, 0.78, px), smoothstep(0.488, 0.498, max(rim.x, rim.y)));
+  if (fine > 0.0) tPaint(wp, vWorldP.y, col, slope, live);
+  if (fine < 1.0) {
+    vec2 s = b1.xy * 2.0 - 1.0;
+    s /= max(vec2(0.02), 1.0 - abs(s));
+    if (fine > 0.0) { col = mix(b0.rgb, col, fine); slope = mix(s, slope, fine); live = mix(vec2(b0.a, b1.b), live, fine); }
+    else { col = b0.rgb; slope = s; live = vec2(b0.a, b1.b); }
+  }` : 'tPaint(wp, vWorldP.y, col, slope, live);'}
+  ${LIVE[biome]}
   // grands nuages qui glissent au-dessus de la carte
   col *= mix(vec3(1.0), ${CLOUD_TINT}, cloudShade(wp + (tNoise(wp * 0.6) - 0.5) * 1.6, uTime) * uAmb.x);
   // torches, la nuit : lumière chaude au pied, contour net là où s'arrête la zone éclairée (portée des archers)
@@ -480,12 +600,12 @@ vec2 gTuft(vec2 p, float density) {
   vec2 e2 = abs(wp) / vec2(56.0, 42.0);
   col = mix(col, uEdge, smoothstep(0.62, 1.0, max(e2.x, e2.y)) * 0.55);
   diffuseColor.rgb *= col;
-  vec3 gNormal = normalize(vec3(-slope2.x - bump.x, 1.0, -slope2.y - bump.y));
-`.replace('BIOME_PAINT', PAINT[biome]).replace(/FLOWERS/g, biome === 'vallee' ? '0.20' : biome === 'marais' ? '0.09' : '0.0').replace('calm);\n  grass', biome === 'cendre' ? 'calm * 0.0);\n  grass' : 'calm);\n  grass'))
+  vec3 gNormal = normalize(vec3(-slope.x, 1.0, -slope.y));
+`)
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gNormal, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += emit;');
   };
-  m.customProgramCacheKey = () => 'terrain-' + biome;
+  m.customProgramCacheKey = () => 'terrain-' + biome + (baked ? '-peint' : '');
   return m;
 }
 
@@ -498,8 +618,7 @@ const PAINT: Record<Biome, string> = {
     float w = tBlob(wp * 0.36 + 60.0), k = smoothstep(0.745, 0.765, w) * smoothstep(0.9, 1.2, e) * smoothstep(1.8, 2.1, fd.a) * (1.0 - smoothstep(0.03, 0.08, steep));
     float rim = smoothstep(0.70, 0.75, w) * smoothstep(0.9, 1.2, e) * smoothstep(1.8, 2.1, fd.a) * (1.0 - smoothstep(0.03, 0.08, steep));
     col = mix(col, uG2 * 0.62, rim * 0.8);
-    vec3 pud = mix(vec3(0.05, 0.12, 0.12), vec3(0.24, 0.40, 0.38), smoothstep(0.3, 0.8, tNoise(wp * 0.8 + uTime * 0.05)));
-    col = mix(col, pud, k * 0.9);
+    live.x = k * 0.9;
   }`,
   // croûte fendue : des braises couvent sous la cendre
   cendre: /* glsl */ `
@@ -509,11 +628,17 @@ const PAINT: Record<Biome, string> = {
     if (zone > 0.01) {
       float cr = tCells(wp * 0.75 + (tNoise(wp * 1.7) - 0.5) * 0.35, 0.0).x;
       float line = 1.0 - smoothstep(0.0, 0.05, cr), glow = 1.0 - smoothstep(0.0, 0.30, cr);
-      float puls = 0.65 + 0.35 * sin(uTime * 0.9 + tNoise(wp * 0.4) * 9.0);
       col = mix(col, col * 0.55, glow * zone * 0.8);
-      emit += (vec3(1.0, 0.42, 0.08) * line * 1.1 + vec3(0.55, 0.10, 0.02) * glow * 0.45) * zone * puls;
+      live = vec2(line, glow) * zone;
     }
   }`,
+};
+
+/** La part animée, calculée à chaque image à partir de `live`. */
+const LIVE: Record<Biome, string> = {
+  vallee: '',
+  marais: /* glsl */ `if (live.x > 0.004) col = mix(col, mix(vec3(0.05, 0.12, 0.12), vec3(0.24, 0.40, 0.38), smoothstep(0.3, 0.8, tNoise(wp * 0.8 + uTime * 0.05))), live.x);`,
+  cendre: /* glsl */ `if (live.x + live.y > 0.004) emit += (vec3(1.0, 0.42, 0.08) * live.x * 1.1 + vec3(0.55, 0.10, 0.02) * live.y * 0.45) * (0.65 + 0.35 * sin(uTime * 0.9 + tNoise(wp * 0.4) * 9.0));`,
 };
 
 /**

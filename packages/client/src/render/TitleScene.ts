@@ -11,6 +11,7 @@ import { progress, ui } from '../state.svelte';
 import { Ambiance } from './Ambiance';
 import { Decal, Fx } from './Fx';
 import { InstPool, forgetPools, skinMul } from './InstPool';
+import { liberer } from './liberer';
 import type { Renderer } from './Renderer';
 import { stride } from './stride';
 import { buildWorld } from './World';
@@ -354,5 +355,7 @@ export class TitleScene {
     this.r.scene.remove(this.group);
     this.ambiance?.dispose();
     forgetPools(this.group);
+    liberer(this.group);
+    this.crew.dispose();
   }
 }

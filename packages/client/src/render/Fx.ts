@@ -4,6 +4,7 @@ import { settings, tuning } from '../settings';
 
 /** quantité de particules des effets composés selon la qualité (au moins une) */
 const dens = (n: number) => (n <= 1 ? n : Math.max(1, Math.round(n * tuning().fx)));
+import { envoie } from './envoi';
 import { InstPool } from './InstPool';
 import { uniforms } from './materials';
 
@@ -107,8 +108,8 @@ class Particles {
     this.n = w;
     this.mesh.count = w;
     this.mesh.visible = w > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.colors.needsUpdate = true;
+    envoie(this.mesh.instanceMatrix, w * 16);
+    envoie(this.colors, w * 3);
   }
 }
 
@@ -175,8 +176,8 @@ class Beams {
     }
     this.mesh.count = w;
     this.mesh.visible = w > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    envoie(this.mesh.instanceMatrix, w * 16);
+    envoie(this.mesh.instanceColor, w * 3);
   }
 }
 
@@ -219,8 +220,8 @@ class Rings {
     }
     this.mesh.count = w;
     this.mesh.visible = w > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    envoie(this.mesh.instanceMatrix, w * 16);
+    envoie(this.mesh.instanceColor, w * 3);
   }
 }
 
@@ -381,9 +382,9 @@ class Decals {
     }
     this.mesh.count = w;
     this.mesh.visible = w > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.aD.needsUpdate = true;
-    this.aC.needsUpdate = true;
+    envoie(this.mesh.instanceMatrix, w * 16);
+    envoie(this.aD, w * 4);
+    envoie(this.aC, w * 3);
   }
 }
 
@@ -459,9 +460,9 @@ class Pillars {
     }
     this.mesh.count = w;
     this.mesh.visible = w > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.aP.needsUpdate = true;
-    this.aC.needsUpdate = true;
+    envoie(this.mesh.instanceMatrix, w * 16);
+    envoie(this.aP, w * 2);
+    envoie(this.aC, w * 3);
   }
 }
 
@@ -523,8 +524,8 @@ class Shards {
     }
     this.mesh.count = n;
     this.mesh.visible = n > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    envoie(this.mesh.instanceMatrix, n * 16);
+    envoie(this.mesh.instanceColor, n * 3);
   }
 }
 
@@ -638,6 +639,7 @@ export class Fx {
   private ground = flatGround();
   /** Relief du terrain (texture de hauteurs du monde) : les traces au sol le suivent. */
   setGround(g: { tex: THREE.Texture; w: number; h: number; sx: number; sz: number }) {
+    this.ground.uGround.value.dispose(); // la texture plate de départ
     this.ground.uGround.value = g.tex;
     this.ground.uGroundSize.value.set(g.w, g.h, g.sx, g.sz);
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKIN_BASE, SKIN_TONES } from '@dfend/shared';
+import { envoie } from './envoi';
 import { animDepthMaterial, animMaterial } from './materials';
 
 let sharedDepth: THREE.MeshDepthMaterial | null = null;
@@ -67,17 +68,23 @@ export function applyLods(ppu: number, bias = 1, view: { camera: THREE.Perspecti
 /**
  * Vue du héros : triangles accordés, par modèle, aux personnages les plus proches, et à toute la foule.
  * Quand la foule dépasse sa part, la première limite se resserre d'elle-même (`near.k`), puis se relâche.
+ * Ces parts valent pour la qualité moyenne ; `near.dose` les suit de « bas » (0,73) à « ultra » (1,6).
  */
 const FULL = 20_000, CROWD = 90_000;
+/** vue d'ensemble : triangles accordés à toutes les copies d'un même modèle (qualité moyenne) */
+const HIGH_CROWD = 14_000;
 const ppus = new Float32Array(4096), top: number[] = [];
 /** Vue du héros : la foule est partout, à des distances très différentes. Chaque lot n'y garde que ce qui est à l'écran. */
-const near = { on: false, eye: new THREE.Vector3(), ppu: 0, frustum: new THREE.Frustum(), k: 1, sum: 0 };
+const near = { on: false, eye: new THREE.Vector3(), ppu: 0, frustum: new THREE.Frustum(), k: 1, sum: 0, bias: 1, dose: 1 };
 /** À appeler avant de remplir les lots ; `view` null : vue d'ensemble, tout est dessiné au même niveau de détail. */
 export function cullPools(view: { camera: THREE.PerspectiveCamera; height: number } | null, bias = 1) {
   near.on = !!view;
+  near.bias = bias;
   if (!view) { near.k = 1; near.sum = 0; return; }
-  if (near.sum > CROWD) near.k = Math.max(0.15, near.k * Math.max(0.5, CROWD / near.sum));
-  else if (near.sum < CROWD * 0.7) near.k = Math.min(1, near.k * 1.02);
+  near.dose = Math.min(1.6, 0.4 + 0.6 * bias);
+  const crowd = CROWD * near.dose;
+  if (near.sum > crowd) near.k = Math.max(0.15, near.k * Math.max(0.5, crowd / near.sum));
+  else if (near.sum < crowd * 0.7) near.k = Math.min(1, near.k * 1.02);
   near.sum = 0;
   const c = view.camera;
   c.updateMatrixWorld();
@@ -131,6 +138,8 @@ export class InstPool {
   cull = false;
   /** part de détail gardée quand la foule grossit : les bâtiments, rares et grands à l'écran, en gardent plus */
   fine = 0;
+  /** ombre portée seulement de près : vue de haut, elle se perd dans celle de la tour */
+  softShadow = false;
   /** niveau de détail choisi par le décor dans la vue du héros */
   held = false;
 
@@ -152,7 +161,16 @@ export class InstPool {
   /** Niveau de détail : même sommets, index simplifié (les ombres ont un niveau à elles, voir `alloc`). */
   setLod(l: number) {
     if (!this.lods) return;
-    const lv = Math.min(Math.max(this.lodMin, l > 0 ? Math.min(l + this.lodShift, this.lodMax) : 0), this.lods.length - 1);
+    const top = this.lods.length - 1;
+    let lv = Math.min(Math.max(this.lodMin, l > 0 ? Math.min(l + this.lodShift, this.lodMax) : 0), top);
+    if (this.cull && !near.on && this.count > 2) {
+      // foule vue de haut : au-delà de sa part de triangles, un même modèle passe au niveau plus léger (il est petit et mêlé aux autres)
+      const max = (HIGH_CROWD * near.bias * (1 + 2 * this.fine)) / Math.max(1, this.count);
+      // en qualité basse, les modèles les plus fins (plus de 300 triangles au dernier niveau) descendent encore d'un cran
+      const last = top > 2 && near.bias < 0.8 && this.lods[3].count > 900 ? 3 : Math.min(2, top);
+      while (lv < last && this.lods[lv].count / 3 > max * (lv >= this.lod ? 1.15 : 1)) lv++;
+    }
+    if (this.softShadow) this.mesh.castShadow = this.shadow && (near.on || lv === 0);
     if (lv === this.lod && this.geo.index === this.lods[lv]) return;
     this.lod = lv;
     this.geo.setIndex(this.lods[lv]);
@@ -321,10 +339,15 @@ export class InstPool {
     }
     this.count = n;
     if (!lods || !n) { this.rest?.hide(); return; }
+    if (this.softShadow) {
+      let max = 0;
+      for (let i = 0; i < n; i++) max = Math.max(max, ppus[i]);
+      this.mesh.castShadow = this.shadow && max > 90;
+    }
     // les plus grands à l'écran d'abord
-    const part = FULL * Math.max(near.k, this.fine);
+    const part = FULL * near.dose * Math.max(near.k, this.fine);
     const full = Math.max(1, Math.floor(part / (lods[0].count / 3)));
-    let cut = 60;
+    let cut = 60 / Math.min(1, near.dose * near.dose);
     if (n > full) {
       top.length = 0;
       for (let i = 0; i < n; i++) top.push(ppus[i]);
@@ -346,6 +369,8 @@ export class InstPool {
     this.count = j;
     const light = (lods[1].count / 3) * r.count > part * (r.lod === 1 ? 1.15 : 1);
     r.use(best > 34 && !light ? 1 : 2);
+    // au loin, l'ombre d'un personnage ne fait que quelques pixels
+    r.mesh.castShadow = this.shadow && best > (this.softShadow ? 90 : 28);
     r.end();
   }
 
@@ -370,14 +395,12 @@ export class InstPool {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
     if (this.count === 0) return;
-    this.mesh.instanceMatrix.clearUpdateRanges();
-    this.mesh.instanceMatrix.addUpdateRange(0, this.count * 16);
-    this.mesh.instanceMatrix.needsUpdate = true;
-    for (const [attr, n] of [[this.aAnim, 4], [this.aTint, 4], [this.aTeam, 3], [this.aPose, 4], [this.aSkin, 3]] as const) {
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, this.count * n);
-      attr.needsUpdate = true;
-    }
+    envoie(this.mesh.instanceMatrix, this.count * 16);
+    envoie(this.aAnim, this.count * 4);
+    envoie(this.aTint, this.count * 4);
+    envoie(this.aTeam, this.count * 3);
+    envoie(this.aPose, this.count * 4);
+    envoie(this.aSkin, this.count * 3);
   }
 
   dispose() {

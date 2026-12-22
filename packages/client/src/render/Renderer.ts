@@ -459,6 +459,11 @@ export class Renderer {
     cam.updateProjectionMatrix();
   }
 
+  /** Crée le ciel dès le chargement, invisible : ses shaders sont prêts avant le premier passage dans les yeux du héros. */
+  prepareSky() {
+    this.skyView().group.visible = false;
+  }
+
   private skyView() {
     this.sky ??= new FirstPersonSky();
     // créé à la première utilisation ; remis dans la scène au besoin
@@ -486,8 +491,16 @@ export class Renderer {
     g.sunCol.setRGB(...t.sunCol);
   }
 
+  private images = 0;
+  /** Prochaine image avec ses ombres (préchauffage, changement de scène). */
+  freshShadows() { this.images = 0; }
+
   render() {
     this.gl.info.reset();
+    // les ombres ne sont redessinées qu'une image sur deux : le soleil est fixe et personne ne va assez vite pour que cela se voie
+    const sm = this.gl.shadowMap, plein = settings.quality === 'ultra';
+    sm.autoUpdate = plein;
+    if (!plein) sm.needsUpdate = this.images++ % 2 === 0;
     const lit = this.lit;
     // sans l'image finale, rien ne peut dépasser le blanc : l'éclat reste celui d'avant
     uniforms.uAmb.value.y = lit ? 1.55 + 0.75 * this.wx.night : 1.15;

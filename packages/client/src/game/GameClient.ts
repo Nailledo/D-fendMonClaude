@@ -7,6 +7,7 @@ import {
 import { audio } from '../audio/Audio';
 import { Entities } from '../render/Entities';
 import { cullPools, forgetPools } from '../render/InstPool';
+import { liberer } from '../render/liberer';
 import { Decal, Fx, SHOT_BOULDER } from '../render/Fx';
 import { Ambiance } from '../render/Ambiance';
 import { WeatherView } from '../render/Weather';
@@ -171,6 +172,7 @@ export class GameClient {
     this.ents.castleGate = { x: cs.x, z: cs.z, dx: cs.dx, dz: cs.dz };
     this.fx = new Fx(r.scene);
     this.fx.setGround(this.world.ground);
+    this.r.prepareSky();
     this.weather = new WeatherView(this.map.torches, this.world.heightAt);
     if (settings.lights) r.scene.add((this.ambiance = new Ambiance(this.map.def.biome, this.world.trees)).group);
     r.scene.add(this.weather.group);
@@ -2738,13 +2740,8 @@ export class GameClient {
     scene.remove(this.birds.mesh);
     if (this.ambiance) { scene.remove(this.ambiance.group); this.ambiance.dispose(); }
     this.birds.dispose();
-    scene.traverse(() => {});
-    const disposeTree = (o: THREE.Object3D) => o.traverse((c) => {
-      const m = c as THREE.Mesh;
-      if (m.geometry) m.geometry.dispose();
-    });
-    disposeTree(this.world.group);
-    this.ents.crew.dispose();
+    liberer(this.world.group, this.ents.group, this.fx.group, this.weather.group, this.props.group, this.rangeRing, this.hoverRing, this.aimRing, this.focusRing, this.rallyFlag);
+    this.ents.dispose();
     ui.sel = null;
     ui.dialog = null;
     ui.fpv = false;

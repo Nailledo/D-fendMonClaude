@@ -40,6 +40,10 @@ interface Equipe { cle: string; liste: Membre[]; tour: number; alerte: number; a
 /** coup porté par un travailleur (étincelles, copeaux) */
 export interface Coup { x: number; y: number; z: number; k: string }
 
+/** matériaux des équipages, partagés par toutes les scènes et jamais détruits : leurs shaders ne se compilent qu'une fois */
+let partages: PoolMats | null = null;
+const mats = () => (partages ??= { color: crewMaterial(), depth: crewDepthMaterial() });
+
 const goal: Pose = new Float32Array(NP);
 const angle = (d: number) => { d %= Math.PI * 2; return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d; };
 
@@ -49,7 +53,6 @@ const angle = (d: number) => { d %= Math.PI * 2; return d > Math.PI ? d - Math.P
  */
 export class Crew {
   private pools = new Map<string, InstPool>();
-  private mats: PoolMats | null = null;
   private equipes = new Map<number, Equipe>();
   private data = new Float32Array(0);
   private tex: THREE.DataTexture | null = null;
@@ -69,6 +72,17 @@ export class Crew {
     this.tex = new THREE.DataTexture(this.data, BONES * 3, rows, THREE.RGBAFormat, THREE.FloatType);
   }
 
+  /** Un lot vide dès le chargement : les shaders des équipages sont prêts avant la première tour (voir `warmup`). */
+  prechauffe() {
+    const g = model(K.crew('archer'));
+    if (!g) return;
+    this.grow(32);
+    crewBones.value = this.tex;
+    const p = this.pool('archer', g.geo);
+    p.end();
+    p.mesh.userData.ombre = settings.shadows;
+  }
+
   begin() {
     this.n = 0;
     for (const p of this.pools.values()) p.begin();
@@ -81,18 +95,16 @@ export class Crew {
 
   dispose() {
     this.tex?.dispose();
-    this.mats?.color.dispose();
-    this.mats?.depth.dispose();
     if (crewBones.value === this.tex) crewBones.value = null;
   }
 
   private pool(modele: string, geo: THREE.BufferGeometry) {
     let p = this.pools.get(modele);
     if (!p) {
-      this.mats ??= { color: crewMaterial(), depth: crewDepthMaterial() };
-      p = new InstPool(geo, 8, this.parent, settings.shadows, null, this.mats);
+      p = new InstPool(geo, 8, this.parent, settings.shadows, null, mats());
       p.cull = true;
       p.fine = 0.6;
+      p.softShadow = true;
       p.begin();
       this.pools.set(modele, p);
     }

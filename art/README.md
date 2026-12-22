@@ -29,6 +29,12 @@ Clés `hands:*` (`models/mains.py`) : ce que le héros voit de lui en première 
 pour les sept armes, `hands:arc`, `hands:fleche` et `hands:bouclier`. Les poses et les gestes sont dans `Hands.ts` ; une main se
 modèle comme la droite, le jeu en tire le reflet.
 
+Clés `tower:*` : `models/tours.py` (niveaux 1 à 3), `donjons.py` (niveaux 4 et 5 des tours de combat), `chantiers.py` (mines, ferme,
+campements). Une tour est vide : ses habitants sont des modèles à part.
+
+Clés `crew:*` (`models/equipage.py`) : les habitants des tours, douze os chacun. Leur place, leur métier et leurs gestes sont dans
+`packages/client/src/art/crew.ts`. Si une plateforme change de hauteur, y corriger aussi la place des habitants.
+
 ## Images de l'interface
 
 Elles vont dans `packages/client/public/ui/` et sont commitées, comme les modèles.

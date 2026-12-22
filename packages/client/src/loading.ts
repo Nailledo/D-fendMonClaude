@@ -50,6 +50,10 @@ export async function warmup(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera
       o.visible = true;
       restore.push(() => (o.visible = false));
     }
+    if (o.userData.ombre && !o.castShadow) {
+      o.castShadow = true;
+      restore.push(() => (o.castShadow = false));
+    }
     if (m.isInstancedMesh && m.count === 0) {
       m.count = 1;
       restore.push(() => (m.count = 0));

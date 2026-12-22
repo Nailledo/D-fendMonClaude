@@ -83,7 +83,7 @@ class App {
     if (!this.game) {
       this.showTitle();
       this.title!.update(1 / 60);
-      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera, () => this.renderer.render());
+      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera, () => { this.renderer.freshShadows(); this.renderer.render(); });
     }
     await endLoading();
   }
@@ -201,7 +201,7 @@ class App {
       setLoading(0.85, 'Préparation des effets…');
       await nextFrame();
       this.renderer.update(1 / 60, performance.now() / 1000);
-      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera, () => this.renderer.render());
+      await warmup(this.renderer.gl, this.renderer.scene, this.renderer.camera, () => { this.renderer.freshShadows(); this.renderer.render(); });
       if (gen !== this.launchGen) return;
       await endLoading();
       if (gen === this.launchGen) game.resumeAfterLoad();

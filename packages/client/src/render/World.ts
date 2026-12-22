@@ -6,7 +6,7 @@ import { K, geoFor, model } from '../art/models';
 import { slotGeometry } from '../art/towers';
 import { settings } from '../settings';
 import { InstPool, staticInstances } from './InstPool';
-import { Ground, WATER_Y, liquidMaterial, noise, poolGeometry, smooth, terrainMaterial } from './terrain';
+import { Ground, WATER_Y, groundMesh, liquidMaterial, noise, poolGeometry, smooth } from './terrain';
 
 export interface WorldInfo {
   group: THREE.Group;
@@ -122,7 +122,7 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   };
   const ground = new Ground({ w: W, h: H, half: PATH_HALF_WIDTH, paths: visible, pools, slots: map.slots, relief, carve, fine: settings.quality === 'ultra' ? 0.125 : 0.25 });
   const heightAt = ground.heightAt;
-  const terrain = new THREE.Mesh(ground.mesh(), terrainMaterial(theme.fog, def.biome, ground));
+  const terrain = groundMesh(theme.fog, def.biome, ground, def.hw, def.hh, settings.quality);
   terrain.receiveShadow = true;
   group.add(terrain);
 
@@ -241,14 +241,19 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
     items.get(key)!.push({ x, y: heightAt(x, z) - 0.12, z, yaw: rng.next() * Math.PI * 2, s: rng.range(0.95, 1.5) });
   }
   const trees: { x: number; y: number; z: number }[] = [];
+  /** un seul lot par modèle : les variantes sans modèle à elles rejoignent la première */
+  const lots = new Map<THREE.BufferGeometry, { list: { x: number; y: number; z: number; yaw: number; s: number }[]; big: boolean; map: THREE.Texture | null }>();
   for (const [key, list] of items) {
     const [name, v] = key.split('|');
     const big = /chene|sapin|saule|basalte|pic|arbre/.test(name);
     if (big) for (const t of list) if (Math.abs(t.x) < W / 2 + 3 && Math.abs(t.z) < H / 2 + 3) trees.push({ x: t.x, y: t.y, z: t.z });
     // GLB importé (variante demandée, sinon variante 0), sinon art en code
     const g = model(K.decor(def.biome, name, +v)) ?? model(K.decor(def.biome, name, 0));
-    staticInstances(g ? g.geo : decorGeometry(def.biome, name, +v), list, group, big && settings.shadows, g ? g.map : null);
+    const geo = g ? g.geo : decorGeometry(def.biome, name, +v), lot = lots.get(geo);
+    if (lot) lot.list.push(...list);
+    else lots.set(geo, { list, big, map: g ? g.map : null });
   }
+  for (const [geo, l] of lots) staticInstances(geo, l.list, group, l.big && settings.shadows, l.map);
 
   // ------------------------------------------------ château et entrées
   // sortie vers la caméra (bas de l'écran) : château bas, pour ne pas masquer la carte

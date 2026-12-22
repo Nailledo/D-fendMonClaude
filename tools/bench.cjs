@@ -3,13 +3,26 @@
  *   pnpm bench                 (serveur sur http://localhost:3000)
  *   pnpm bench -- --gpu        (utilise le GPU de la machine au lieu du rendu logiciel)
  *   pnpm bench -- --fp         (même scène, par les yeux du héros : huit directions, la plus lourde est jugée)
+ *   pnpm bench -- --qualite=haut   (bas, moyen, haut ou ultra ; sans l'option, la qualité choisie au premier lancement,
+ *                               « bas » en rendu logiciel, donc sans ombres ni effets)
  *   BENCH_URL=https://defend.sayk.fr pnpm bench
  */
 const { chromium } = require('playwright');
 
 const URL = (process.env.BENCH_URL || 'http://localhost:3000') + '/?bench';
 const gpu = process.argv.includes('--gpu'), fp = process.argv.includes('--fp');
-const MAX_CALLS = 120, MAX_TRIS = 350000;
+const qualite = (process.argv.find((a) => a.startsWith('--qualite=')) || '').split('=')[1];
+const PRESETS = {
+  bas: { resScale: 0.75, shadows: false, antialias: false, lights: false, decorDensity: 0.45 },
+  moyen: { resScale: 1, shadows: true, antialias: false, lights: true, decorDensity: 0.8 },
+  haut: { resScale: 1, shadows: true, antialias: true, lights: true, decorDensity: 1 },
+  ultra: { resScale: 1.5, shadows: true, antialias: true, lights: true, decorDensity: 1.3 },
+};
+if (qualite && !PRESETS[qualite]) { console.log(`Qualité inconnue : ${qualite} (bas, moyen, haut, ultra)`); process.exit(1); }
+// Le budget de référence est celui de la qualité basse (machines modestes, sans ombres). Aux autres qualités, les ombres
+// redessinent la scène une image sur deux et les modèles sont plus fins : ces plafonds-là gardent seulement de reculer.
+const PLAFOND = { bas: 350000, moyen: 620000, haut: 720000, ultra: 1200000 };
+const MAX_CALLS = fp && qualite && qualite !== 'bas' ? 175 : 120, MAX_TRIS = PLAFOND[qualite || 'bas'];
 
 (async () => {
   const args = gpu ? ['--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -19,6 +32,8 @@ const MAX_CALLS = 120, MAX_TRIS = 350000;
   page.on('pageerror', (e) => errors.push(e.message));
   // sans la fenêtre du premier lancement, qui cacherait la scène sur l'image
   await page.addInitScript(() => localStorage.setItem('dfend.skinChosen2', 'true'));
+  // résolution fixe : en rendu logiciel, la résolution dynamique allégerait aussi les modèles et fausserait le compte
+  if (qualite) await page.addInitScript((q) => localStorage.setItem('dfend.settings', JSON.stringify(q)), { quality: qualite, ...PRESETS[qualite], dynRes: false, autoDetected: true });
   await page.goto(URL);
   await page.waitForTimeout(35000);
   if (fp) {
@@ -66,6 +81,6 @@ const MAX_CALLS = 120, MAX_TRIS = 350000;
   let ok = res.calls <= MAX_CALLS && res.juge <= MAX_TRIS && errors.length === 0;
   if (gpu && res.p99 > 20) ok = false;
   if (errors.length) console.log('Erreurs :', errors.join('\n'));
-  console.log(ok ? 'BUDGET RESPECTÉ' : 'BUDGET DÉPASSÉ');
+  console.log(`${ok ? 'BUDGET RESPECTÉ' : 'BUDGET DÉPASSÉ'} (au plus ${MAX_CALLS} appels, ${MAX_TRIS / 1000}k triangles)`);
   process.exit(ok ? 0 : 1);
 })();

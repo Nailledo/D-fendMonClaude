@@ -508,8 +508,7 @@ L'ergonomie (7) peut passer avant les biomes si on te le demande : elle ne dépe
 
 ### Où en est l'étape 1
 
-**Fait et visible au niveau 1** : Samuel, milicien, gobelin, loup, brute, sept armes et le bouclier, tours d'archers 1 à 3,
-caserne 1, mages 1, artillerie 1, chênes, sapin, buisson, rocher, fleurs, herbe, emplacements, torches, tonneau, camp, trois
+**Fait et visible au niveau 1** : Samuel, milicien, gobelin, loup, brute, sept armes et le bouclier, chênes, sapin, buisson, rocher, fleurs, herbe, emplacements, torches, tonneau, camp, trois
 secrets de la Vallée, grotte, château avec herse et drapeaux, lumière douce, particules rondes.
 
 **Fait dans les trois biomes** : terrain, chemin, eau, vase et lave ; décor (`art/models/biomes.py`), grottes et châteaux du
@@ -522,11 +521,17 @@ classe ; trois rangs par compétence, un éveil au choix au troisième, techniqu
 veut, un don par voie ; en partie, une faveur au choix aux niveaux 2, 4, 6 et 8. À l'Atelier, sept bannières et une doctrine au
 choix aux rangs 3 et 5. Les anciennes sauvegardes sont converties et leurs points rendus.
 
+**Tours refaites et habitées** : les 30 tours (`art/models/tours.py`, `donjons.py`, `chantiers.py`) et 14 habitants
+(`equipage.py`) à douze os. Les archers prennent une flèche, bandent et lâchent ; les mages lèvent le bâton, chargent et
+lancent ; les servants pointent, tirent et rechargent ; la porte de la caserne s'ouvre quand un soldat sort ; mineurs, fermier
+et campeurs travaillent. Les gestes sont dans `packages/client/src/art/crew.ts`, le dessin dans `render/Crew.ts`. Le projectile
+part toujours de la main ou de la bouche du canon, au moment où la simulation tire : elle n'a pas changé.
+
 **Vue à la première personne refaite** : marche directe, mains et armes sculptées pour les sept armes, interface, manette et
 tactile (section 14).
 
-**Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis, les autres niveaux de tours,
-les mines et les campements, les secrets du Marais et de la Cendre, les projectiles, une partie des icônes de compétences. **Pas commencé** : les vrais
+**Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis,
+les secrets du Marais et de la Cendre, les projectiles, une partie des icônes de compétences. **Pas commencé** : les vrais
 squelettes et clips (section 5), le repère du pont (section 8).
 
 ### Décisions à faire valider à la fin de l'étape 1
@@ -573,7 +578,7 @@ d'abord, corrige ensuite, remesure** : aucun changement « pour les performances
    de l'interface, draw calls, triangles, textures et géométries en mémoire, retard du serveur, ticks simulés par seconde.
 2. **Journal de bord** : `window.onerror`, `unhandledrejection`, erreurs du worker et pertes de contexte vont dans une liste
    de 50 lignes, copiable depuis les réglages. Aucun `catch` vide.
-3. **Banc d'essai** : garde `pnpm bench` et ajoute trois scènes : pire vague de survie à 4 joueurs, nuit de pluie avec boss,
+3. **Banc d'essai** : garde `pnpm bench` (options `--fp`, `--gpu`, `--qualite=bas|moyen|haut|ultra`) et ajoute trois scènes : pire vague de survie à 4 joueurs, nuit de pluie avec boss,
    vue à la première personne au milieu de la mêlée. Relève aussi la mémoire après 10 parties enchaînées.
 
 ### Budgets
@@ -589,6 +594,32 @@ d'abord, corrige ensuite, remesure** : aucun changement « pour les performances
 
 Un conteneur sans carte graphique ne mesure ni les images par seconde ni la chauffe : note ces lignes « à vérifier sur un
 vrai appareil » et donne la marche à suivre, ne les invente pas.
+
+### Où en est-on
+
+Scène de stress du banc (400 ennemis de 13 sortes, toutes les tours au maximum, 1080p), appels et triangles par image :
+
+| Scène | Avant | Après |
+|---|---|---|
+| Qualité basse | 94, 375 000 | 81, 324 000 |
+| Qualité moyenne | 163, 1 010 000 | 118, 566 000 |
+| Haute qualité | 163, 1 079 000 | 111, 644 000 |
+| Vue du héros, basse (pire direction) | 102, 413 000 | 86, 335 000 |
+| Vue du héros, moyenne (pire direction) | 187, 1 155 000 | 166, 604 000 |
+| Partie ordinaire, moyenne (niveau 1, 5 tours) | 95, 292 000 | 67, 218 000 |
+
+Ce qui a été fait, et qu'il faut préserver :
+
+- **Le sol est peint une fois** au chargement dans deux textures (`BakedGround`, `terrain.ts`) ; seules les parties qui bougent
+  (flaques, braises) et ce qu'on voit de tout près sont encore calculées par pixel. Il prenait 40 % de l'image.
+- **Ombres une image sur deux** (sauf en ultra), modèles allégés selon la foule (`InstPool.setLod`, `cullNear`), envoi des seules
+  instances utilisées (`envoi.ts`), lots de décor regroupés, terrain à un centimètre près avec moitié moins de triangles.
+- **Mémoire stable** : `liberer.ts` rend tout à la carte graphique en quittant une partie. Avant, chacune laissait 129 maillages ;
+  après quatre parties de suite, le compte ne bouge plus. Tout nouvel objet qui possède une texture pose un `userData.dispose`.
+- **Aucun shader compilé en pleine partie** : équipages et ciel sont préparés au chargement (`Crew.prechauffe`, `prepareSky`).
+
+Encore au-dessus du budget visé : la scène de stress aux qualités moyenne et haute, surtout à cause des ombres. Les images par seconde
+restent **à vérifier sur un vrai appareil** (`pnpm bench -- --gpu --qualite=moyen`).
 
 ### Fluidité
 

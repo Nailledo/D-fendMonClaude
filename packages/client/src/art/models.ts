@@ -282,7 +282,17 @@ const LOD_RATIOS_CASTLE = [1, 0.4, 0.1, 0.08];
 const LOD_ERRORS = [0, 0.012, 0.035, 0.08];
 let simplifierReady: Promise<boolean> | null = null;
 function simplifier() {
-  return (simplifierReady ??= MeshoptSimplifier.supported ? MeshoptSimplifier.ready.then(() => true, () => false) : Promise.resolve(false));
+  return (simplifierReady ??= MeshoptSimplifier.supported ? MeshoptSimplifier.ready.then(() => (pret = true), () => false) : Promise.resolve(false));
+}
+let pret = false;
+
+/** Retire les sommets inutiles d'une surface fixe : elle s'écarte au plus de `ecart` (en unités de monde) de l'originale, et garde son contour. */
+export function allege(geo: THREE.BufferGeometry, ecart: number): THREE.BufferGeometry {
+  if (!pret || !geo.index) return geo;
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const [out] = MeshoptSimplifier.simplify(new Uint32Array(geo.index.array), new Float32Array(pos.array), 3, 0, ecart, ['LockBorder', 'ErrorAbsolute']);
+  geo.setIndex(new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(out) : out, 1));
+  return geo;
 }
 
 /**
@@ -304,10 +314,12 @@ export function makeLods(geo: THREE.BufferGeometry, ratios = LOD_RATIOS, soigne 
   for (let l = 1; l < ratios.length; l++) {
     // sous ~300 triangles, simplifier n'apporte rien et abîme la silhouette
     if (idx.length / 3 < 300) { lods.push(lods[l - 1]); continue; }
-    const target = Math.max(3 * 60, Math.floor((idx.length * ratios[l]) / 3) * 3);
+    const plancher = ratios === LOD_RATIOS_UNIT && l === 2 ? 320 : 60;
+    const target = Math.max(3 * plancher, Math.floor((idx.length * ratios[l]) / 3) * 3);
     const [out, n] = l < 3 && nor && soigne
       ? MeshoptSimplifier.simplifyWithAttributes(idx, flat, 3, nrm, 3, [0.35, 0.35, 0.35], null, target, LOD_ERRORS[l] * 1.5)
-      : MeshoptSimplifier.simplify(idx, flat, 3, target, LOD_ERRORS[l]);
+      // de loin, on peut souder les arêtes franches : les vieux modèles à facettes s'arrêtaient sinon à la moitié de leurs triangles
+      : MeshoptSimplifier.simplify(idx, flat, 3, target, LOD_ERRORS[l], l >= 2 && ratios === LOD_RATIOS_UNIT ? ['Permissive'] : []);
     const arr = n > 0 && out.length < prev.length * 0.92 ? out : prev;
     const attr = arr === prev ? lods[l - 1] : new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(arr) : arr, 1);
     lods.push(attr);

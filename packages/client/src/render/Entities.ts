@@ -15,6 +15,7 @@ import { drape } from './drape';
 import { GroundSpeed, stride } from './stride';
 import { Crew } from './Crew';
 import { GB } from '../art/builder';
+import { envoie } from './envoi';
 import { InstPool, skinMul } from './InstPool';
 import { hpBarMaterial } from './materials';
 
@@ -120,7 +121,12 @@ export class Entities {
   private eGround = new GroundSpeed(N);
   private uGround = new GroundSpeed(N);
   /** hauteur du canon de chaque tour (pour l'origine des tirs) */
-  towerMuzzle = new Map<number, { x: number; y: number; z: number; fam: number; level: number; owner: number; slot: number }>();
+  towerMuzzle = new Map<number, { x: number; y: number; z: number; fam: number; level: number; owner: number; slot: number; vu: number }>();
+  private pose(id: number, x: number, y: number, z: number, fam: number, level: number, owner: number, slot: number) {
+    let m = this.towerMuzzle.get(id);
+    if (!m) this.towerMuzzle.set(id, (m = { x, y, z, fam, level, owner, slot, vu: 0 }));
+    m.x = x; m.y = y; m.z = z; m.fam = fam; m.level = level; m.owner = owner; m.slot = slot; m.vu = this.frameNo;
+  }
   heroTypeByUnit = new Map<number, number>();
   /** style d'arme (classe) de chaque héros : 1 épée, 2 arc, 3 marteau, 4 bâton */
   /** arme tenue par chaque héros (selon sa classe) */
@@ -135,6 +141,11 @@ export class Entities {
   readonly lookOf = new Map<number, number>();
   /** hauteur du terrain (pour poser les marques au sol sur le relief) */
   heightAt: ((x: number, z: number) => number) | null = null;
+  dispose() {
+    this.crew.dispose();
+    this.glowHalo.map?.dispose();
+  }
+
   /** hauteur où poser les pieds : le chemin est creusé dans l'herbe */
   private floor(x: number, z: number) { return this.heightAt ? this.heightAt(x, z) : 0; }
   /** bouches des galeries d'entrée : un ennemi encore dans la galerie (sous la colline) n'est pas dessiné */
@@ -169,6 +180,7 @@ export class Entities {
   constructor(scene: THREE.Scene, private map: RuntimeMap) {
     scene.add(this.group);
     this.crew = new Crew(this.group);
+    this.crew.prechauffe();
     // halo au sol sous le héros du joueur : tache lumineuse douce + anneau fin qui respire
     const c = document.createElement('canvas');
     c.width = c.height = 64;
@@ -721,7 +733,6 @@ export class Entities {
     for (const p of this.towerTop.values()) p.begin();
     this.crew.begin();
     this.rocks.begin();
-    this.towerMuzzle.clear();
     for (let i = 0; i < snap.tCount; i++) {
       const id = snap.tId[i];
       const slot = this.map.slots[snap.tSlot[i]];
@@ -746,7 +757,7 @@ export class Entities {
         if (k >= 0) this.crew.alerte(id, f.eX[k], f.eZ[k], time);
       }
       if (!this.inView(slot.x, 2, slot.z, 6)) {
-        this.towerMuzzle.set(id, { x: slot.x, y: model.muzzleY, z: slot.z, fam, level, owner: snap.tOwner[i], slot: snap.tSlot[i] });
+        this.pose(id, slot.x, model.muzzleY, slot.z, fam, level, snap.tOwner[i], snap.tSlot[i]);
         continue;
       }
       const base = this.towerPool(this.towerBase, key, model.base, model.map);
@@ -788,8 +799,10 @@ export class Entities {
         if (stunned) top.setTint(t, 0.55, 0.7, 0.55, 0.45);
       }
       this.crew.draw(id, K.tower(fam, level), slot.x, slot.z, yaw, model.turret ? this.tYaw[id] : yaw, pop, team, stunned, dt, time);
-      this.towerMuzzle.set(id, { x: slot.x, y: model.muzzleY, z: slot.z, fam, level, owner: snap.tOwner[i], slot: snap.tSlot[i] });
+      this.pose(id, slot.x, model.muzzleY, slot.z, fam, level, snap.tOwner[i], snap.tSlot[i]);
     }
+    // tours vendues
+    if (this.towerMuzzle.size > snap.tCount) for (const [id, m] of this.towerMuzzle) if (m.vu !== this.frameNo) this.towerMuzzle.delete(id);
     for (const p of this.towerBase.values()) p.end();
     for (const p of this.towerTop.values()) p.end();
     this.crew.end();
@@ -804,7 +817,7 @@ export class Entities {
 
     this.hp.count = this.hpN;
     this.hp.visible = this.hpN > 0;
-    this.hp.instanceMatrix.needsUpdate = true;
-    this.hpAttr.needsUpdate = true;
+    envoie(this.hp.instanceMatrix, this.hpN * 16);
+    envoie(this.hpAttr, this.hpN * 2);
   }
 }
