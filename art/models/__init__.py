@@ -1,5 +1,5 @@
 """Catalogue : clé du manifeste → fonction qui décrit le modèle."""
-from . import accessoires, armes, decor, ennemis, heros, lieux, soldats, tours
+from . import accessoires, armes, biomes, decor, ennemis, heros, lieux, soldats, tours
 
 CATALOGUE = {
     'hero:samuel': heros.samuel,
@@ -14,6 +14,20 @@ CATALOGUE = {
     'decor:vallee:chene:0': decor.chene1, 'decor:vallee:chene:1': decor.chene2, 'decor:vallee:sapin:0': decor.sapin,
     'decor:vallee:buisson:0': decor.buisson, 'decor:vallee:rocher:0': decor.rocher1,
     'decor:vallee:fleurs:0': decor.fleurs, 'decor:vallee:herbe:0': decor.herbe,
+    'decor:marais:saule:0': biomes.saule, 'decor:marais:arbremort:0': biomes.arbremort, 'decor:marais:roseaux:0': biomes.roseaux,
+    'decor:marais:champignon:0': lambda: biomes.champignon(0x3E3FA8, 0x7FA8FF, 0xE8F4FF), 'decor:marais:champignon:1': lambda: biomes.champignon(0xB02E3A, 0xFF7A52, 0xFFF3D6),
+    'decor:marais:champignon:2': lambda: biomes.champignon(0x7A3FA0, 0xD58CF0, 0xFBE8FF),
+    'decor:marais:rocher:0': biomes.rocher_marais, 'decor:marais:herbe:0': biomes.herbe_marais,
+    'decor:cendre:basalte:0': biomes.basalte, 'decor:cendre:rocher:0': biomes.rocher_cendre, 'decor:cendre:pic:0': biomes.pic,
+    'decor:cendre:cristal:0': lambda: biomes.cristal(0x9A1E2E, 0xFF6A3A, 0xFFD27A), 'decor:cendre:cristal:1': lambda: biomes.cristal(0x5A2A9A, 0xC264F0, 0xFFC8FF),
+    'decor:cendre:crane:0': biomes.crane, 'decor:cendre:arbrecalcine:0': biomes.arbrecalcine,
+    'decor:vallee:roseaux:0': biomes.roseaux, 'decor:vallee:galets:0': biomes.galets, 'decor:vallee:nenuphar:0': biomes.nenuphar, 'decor:vallee:nenuphar:1': lambda: biomes.nenuphar(False),
+    'decor:marais:galets:0': lambda: biomes.galets(0x4C5563, 0x97A39C, 0.9), 'decor:marais:nenuphar:0': lambda: biomes.nenuphar(True, 0x3A7A3E, 0x8DB64C, 0xA96CF0, 0xEFDCFF),
+    'decor:marais:nenuphar:1': lambda: biomes.nenuphar(False, 0x3A7A3E, 0x8DB64C), 'decor:cendre:galets:0': lambda: biomes.galets(0x2E2532, 0x6E5F6A, 0.0),
+    'spawn:marais': lambda: biomes.habiller(lieux.grotte(), 'marais'), 'spawn:cendre': lambda: biomes.habiller(lieux.grotte(), 'cendre'),
+    'slot:cendre:0': lambda: biomes.habiller(decor.emplacement(), 'cendre'), 'slot:cendre:1': lambda: biomes.habiller(decor.emplacement(True), 'cendre'),
+    'castle:marais': lambda: biomes.habiller(lieux.chateau(), 'marais'), 'castle:marais:low': lambda: biomes.habiller(lieux.chateau(True), 'marais'),
+    'castle:cendre': lambda: biomes.habiller(lieux.chateau(), 'cendre'), 'castle:cendre:low': lambda: biomes.habiller(lieux.chateau(True), 'cendre'),
     'slot:0': decor.emplacement, 'slot:1': lambda: decor.emplacement(True),
     'spawn:vallee': lieux.grotte, 'castle:vallee': lieux.chateau, 'castle:vallee:low': lambda: lieux.chateau(True),
     'castle:portcullis': lieux.herse, 'castle:flag': lieux.drapeau,

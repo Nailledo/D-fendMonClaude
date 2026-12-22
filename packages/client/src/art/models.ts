@@ -41,7 +41,8 @@ export const K = {
   gate: (biome: Biome) => `gate:${biome}`,
   spawn: (biome: Biome) => `spawn:${biome}`,
   weapon: (kind: number | string) => `weapon:${kind}`,
-  slot: (locked: boolean) => `slot:${locked ? 1 : 0}`,
+  /** emplacement de tour ; un biome peut avoir le sien (`slot:cendre:0`) */
+  slot: (locked: boolean, biome?: Biome) => `slot:${biome ? biome + ':' : ''}${locked ? 1 : 0}`,
   castle: (biome: Biome, low: boolean) => `castle:${biome}${low ? ':low' : ''}`,
   prop: (id: string) => `prop:${id}`,
   portcullis: 'castle:portcullis',
@@ -250,6 +251,8 @@ export async function ensureModels(keys: Iterable<string>, onProgress?: (done: n
 const LOD_RATIOS = [1, 0.45, 0.2, 0.08];
 /** Personnages : très nombreux et petits à l'écran, donc plus allégés vus de loin. */
 const LOD_RATIOS_UNIT = [1, 0.4, 0.1, 0.05];
+/** le château est unique et immense à l'écran : ses tuiles se fripent si on simplifie trop tôt */
+const LOD_RATIOS_CASTLE = [1, 0.6, 0.25, 0.08];
 const LOD_ERRORS = [0, 0.012, 0.035, 0.08];
 let simplifierReady: Promise<boolean> | null = null;
 function simplifier() {
@@ -285,7 +288,7 @@ export function makeLods(geo: THREE.BufferGeometry, ratios = LOD_RATIOS) {
 /** Prépare les niveaux de détail des modèles chargés (par lots, pour ne pas figer l'écran de chargement). */
 export async function buildLods(keys: Iterable<string>, onProgress?: (done: number, total: number) => void) {
   if (!(await simplifier())) return;
-  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero):/.test(k) ? LOD_RATIOS_UNIT : LOD_RATIOS }))
+  const list = [...new Set(keys)].map((k) => ({ geo: loaded.get(k)?.geo, ratios: /^(enemy|soldier|hero):/.test(k) ? LOD_RATIOS_UNIT : k.startsWith('castle:') ? LOD_RATIOS_CASTLE : LOD_RATIOS }))
     .filter((m): m is { geo: THREE.BufferGeometry; ratios: number[] } => !!m.geo && !m.geo.userData.lods);
   let t0 = performance.now();
   for (let i = 0; i < list.length; i++) {
@@ -323,7 +326,7 @@ export function gameModelKeys(biome: Biome, enemyIds: string[], heroIds: string[
   for (let k = 0; k < 8; k++) keys.push(K.soldier(k));
   for (let f = 0; f < 4; f++) for (let l = 0; l < 5; l++) keys.push(K.tower(f, l));
   for (const k of ['1', '2', '3', '3b', '4', '5', '6', '7']) keys.push(K.weapon(k));
-  keys.push(K.slot(false), K.slot(true), K.portcullis, K.flag, K.castle(biome, false), K.castle(biome, true));
+  keys.push(K.slot(false), K.slot(true), K.slot(false, biome), K.slot(true, biome), K.portcullis, K.flag, K.castle(biome, false), K.castle(biome, true));
   if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith('prop:')) keys.push(k);
   if (manifest?.[K.spawn(biome)]?.blender) keys.push(K.spawn(biome));
   if (manifest) for (const k of Object.keys(manifest)) if (k.startsWith(`decor:${biome}:`)) keys.push(k);

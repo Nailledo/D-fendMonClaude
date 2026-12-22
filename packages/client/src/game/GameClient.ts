@@ -209,7 +209,7 @@ export class GameClient {
       ui.replayPrologue = false;
       saveProgress();
       lines.unshift(...PROLOGUE);
-      this.prologue = new Prologue(this.r, this.fx, this.world.exit);
+      this.prologue = new Prologue(this.r, this.fx, this.world.exit, this.world.heightAt);
       this.ents.hideHeroes = true;
     }
     this.showDialog(lines);

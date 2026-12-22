@@ -3,9 +3,6 @@ import type { Biome } from '@dfend/shared';
 import { GB, Part, shade } from './builder';
 
 export interface BiomeTheme {
-  grass: number[];
-  dirt: number;
-  dirtEdge: number;
   hill: number;
   fog: number;
   sky: number;
@@ -20,15 +17,15 @@ export interface BiomeTheme {
 
 export const THEMES: Record<Biome, BiomeTheme> = {
   vallee: {
-    grass: [0x7db955, 0x8cc65e, 0x6fa84a, 0x97cc66], dirt: 0xd2ad72, dirtEdge: 0xa9844f, hill: 0x5f9a45,
+    hill: 0x5f9a45,
     fog: 0xbfe3ee, sky: 0x9fd3ea, hemiSky: 0xdff3ff, hemiGround: 0x6b8c4a, sun: 0xfff1d6, sunIntensity: 2.4, liquid: 'eau', fogNear: 55, fogFar: 120,
   },
   marais: {
-    grass: [0x5b7247, 0x667d4e, 0x4f6640, 0x71865a], dirt: 0x8a7652, dirtEdge: 0x645438, hill: 0x435a38,
+    hill: 0x435a38,
     fog: 0x8fa294, sky: 0x7d9488, hemiSky: 0xc8dccc, hemiGround: 0x3c4a32, sun: 0xe6f0d6, sunIntensity: 1.7, liquid: 'vase', fogNear: 40, fogFar: 100,
   },
   cendre: {
-    grass: [0x4d423d, 0x574a43, 0x433935, 0x5e4f46], dirt: 0x8a6f5a, dirtEdge: 0x5e4a3c, hill: 0x2f2826,
+    hill: 0x2f2826,
     fog: 0x6a3f36, sky: 0x4a2a28, hemiSky: 0xffc4a0, hemiGround: 0x3a2020, sun: 0xffb27a, sunIntensity: 2.0, liquid: 'lave', fogNear: 45, fogFar: 110,
   },
 };

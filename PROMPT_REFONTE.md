@@ -365,8 +365,10 @@ habitées** : on voit ceux qui y travaillent, ils visent, rechargent et fêtent 
 - Ombre de contact douce sous chaque unité, même quand les ombres portées sont désactivées.
 - Émissif (lave, cristaux, fenêtres la nuit, braises) : le canal existe (`emis`). Halo lumineux facultatif en qualité
   haute, seulement si la mesure l'autorise.
-- Sol : garde le shader actuel, accorde ses teintes à la palette, baisse le contraste du bruit, sème de petits objets
-  peints près du chemin plutôt que partout.
+- Sol, **fait** (`render/terrain.ts`) : herbe épaisse et bombée, chemin creusé dedans avec un bord arrondi, mares au fond d'une
+  plage. Quatre champs calculés une fois (distance à l'herbe, à la rive, relief, distance aux emplacements) servent au maillage,
+  à la hauteur des personnages et à l'éclairage par pixel. Le maillage ne se densifie qu'au bord du chemin. Teintes par biome
+  dans `LOOKS`, ajouts propres dans `PAINT` (flaques du Marais, croûte fendue de la Cendre), liquides dans `LIQUID`.
 - Refais les **portraits** et la **scène d'accueil** avec les nouveaux modèles. L'accueil montre la même idée que le
   reste : un coffre ouvert d'où sort le diorama d'Aubeclair.
 
@@ -479,8 +481,11 @@ L'ergonomie (7) peut passer avant les biomes si on te le demande : elle ne dépe
 caserne 1, mages 1, artillerie 1, chênes, sapin, buisson, rocher, fleurs, herbe, emplacements, torches, tonneau, camp, trois
 secrets de la Vallée, grotte, château avec herse et drapeaux, lumière douce, particules rondes.
 
+**Fait dans les trois biomes** : terrain, chemin, eau, vase et lave ; décor (`art/models/biomes.py`), grottes et châteaux du
+Marais et de la Cendre ; nénuphars, roseaux et galets des rives.
+
 **Encore dans l'ancien style** : les huit autres apparences, les sept autres soldats, 22 ennemis, les autres niveaux de tours,
-les mines et les campements, le Marais, la Cendre, les projectiles, l'accueil et les icônes. **Pas commencé** : les vrais
+les mines et les campements, les secrets du Marais et de la Cendre, les projectiles, l'accueil et les icônes. **Pas commencé** : les vrais
 squelettes et clips (section 5), le repère du pont (section 8).
 
 ### Décisions à faire valider à la fin de l'étape 1

@@ -54,7 +54,7 @@ let globalLod = 0;
  */
 export function applyLods(ppu: number, bias = 1, view: { camera: THREE.PerspectiveCamera; height: number } | null = null) {
   const p = ppu * bias;
-  if (view) for (const d of decors) d.sort(view.camera, view.height, bias);
+  if (view) sortDecor(view.camera, view.height, bias);
   // un personnage fait ~1,5 unité : modèle complet au-delà de ~110 px, version légère sous ~50 px
   const want = p > 72 ? 0 : p > 34 ? 1 : 2;
   // hystérésis : on ne repasse au niveau supérieur qu'avec une marge (pas de clignotement en zoomant)
@@ -276,24 +276,46 @@ export class InstPool {
 
 interface DecorItem { x: number; y: number; z: number; yaw: number; s: number }
 
-/** Décors posés, triés par distance quand la caméra est près du sol (accueil, vue du héros). */
+/** Décors posés, triés quand la caméra bouge : hors de l'écran, près, loin. */
 const decors = new Set<StaticDecor>();
+const frustum = new THREE.Frustum();
+const _view = new THREE.Matrix4();
+const _ball = new THREE.Sphere();
+/** caméra au dernier tri ; le tri voit assez large pour rester juste entre deux */
+const seen = { pos: new THREE.Vector3(1e9, 0, 0), rot: new THREE.Quaternion(), proj: new THREE.Matrix4(), low: false };
+
+function sortDecor(cam: THREE.PerspectiveCamera, height: number, bias: number) {
+  const low = globalLod === 0;
+  const still = low === seen.low && seen.pos.distanceToSquared(cam.position) < 2.25 && Math.abs(seen.rot.dot(cam.quaternion)) > 0.9998 && seen.proj.equals(cam.projectionMatrix);
+  if (!still) {
+    seen.pos.copy(cam.position);
+    seen.rot.copy(cam.quaternion);
+    seen.proj.copy(cam.projectionMatrix);
+    seen.low = low;
+    cam.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(_view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  }
+  // au moins 110 px par unité : modèle complet
+  const max = low ? (height * bias) / (2 * Math.tan((cam.fov * Math.PI) / 360) * 110) : Infinity;
+  for (const d of decors) if (!still || d.fresh) d.sort(cam.position, max * max);
+}
 
 /**
- * Décor immobile (arbres, rochers…). Vu de haut, tout est à la même distance : un seul lot.
- * Près du sol, les éléments proches gardent leur modèle complet et les autres passent dans un lot allégé.
+ * Décor immobile (arbres, rochers…). Seul ce qui est à l'écran, ou dont l'ombre peut y tomber, est dessiné.
+ * Vu de haut, tout est à la même distance : un seul lot. Près du sol, les éléments proches gardent leur modèle complet
+ * et les autres passent dans un lot allégé.
  */
 class StaticDecor {
   near: InstPool;
   private far: InstPool | null = null;
-  private at = new THREE.Vector3(1e9, 0, 0);
-  private split = false;
+  /** jamais trié depuis sa création */
+  fresh = true;
 
   constructor(private geo: THREE.BufferGeometry, private items: DecorItem[], private parent: THREE.Object3D, private shadow: boolean, private map: THREE.Texture | null) {
     this.near = this.pool();
     this.near.lodShift = 1; // le décor est nombreux et de formes simples : un niveau plus léger que les personnages
-    this.fill(() => true);
-    if (geo.userData.lods) decors.add(this);
+    this.fill(() => this.near);
+    decors.add(this);
   }
 
   private pool() {
@@ -303,27 +325,25 @@ class StaticDecor {
     return p;
   }
 
-  private fill(isNear: (it: DecorItem) => boolean) {
+  private fill(where: (it: DecorItem) => InstPool | null) {
     this.near.begin();
     this.far?.begin();
-    for (const it of this.items) (this.far && !isNear(it) ? this.far : this.near).push(it.x, it.y, it.z, it.yaw, it.s, it.x * 1.3 + it.z * 0.7, 0, 0, 0);
+    for (const it of this.items) where(it)?.push(it.x, it.y, it.z, it.yaw, it.s, it.x * 1.3 + it.z * 0.7, 0, 0, 0);
     this.near.end();
     this.far?.end();
   }
 
-  /** `height` : hauteur de l'image en pixels réels. Ne refait le tri que si la caméra a bougé. */
-  sort(cam: THREE.PerspectiveCamera, height: number, bias: number) {
-    if (globalLod > 0) {
-      if (this.split) { this.split = false; this.fill(() => true); }
-      return;
-    }
-    if (this.split && this.at.distanceToSquared(cam.position) < 2.25) return;
-    this.at.copy(cam.position);
-    this.split = true;
-    if (!this.far) { this.far = this.pool(); this.far.lodMin = 2; this.far.setLod(2); }
-    // au moins 110 px par unité : modèle complet
-    const max = (height * bias) / (2 * Math.tan((cam.fov * Math.PI) / 360) * 110);
-    this.fill((it) => (it.x - cam.position.x) ** 2 + (it.y - cam.position.y) ** 2 + (it.z - cam.position.z) ** 2 < max * max * it.s);
+  /** `max2` : carré de la distance jusqu'à laquelle le modèle complet se voit. */
+  sort(eye: THREE.Vector3, max2: number) {
+    this.fresh = false;
+    if (max2 < Infinity && !this.far && this.geo.userData.lods) { this.far = this.pool(); this.far.lodMin = 2; this.far.setLod(2); }
+    this.fill((it) => {
+      // 3,5 : taille d'un grand arbre et de son ombre ; 2,5 : trajet de la caméra avant le prochain tri
+      _ball.center.set(it.x, it.y + it.s, it.z);
+      _ball.radius = 3.5 * it.s + 2.5;
+      if (!frustum.intersectsSphere(_ball)) return null;
+      return this.far && (it.x - eye.x) ** 2 + (it.y - eye.y) ** 2 + (it.z - eye.z) ** 2 >= max2 * it.s ? this.far : this.near;
+    });
   }
 }
 

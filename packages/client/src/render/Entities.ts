@@ -134,6 +134,8 @@ export class Entities {
   heroLook = { id: -1, yaw: NaN };
   /** hauteur du terrain (pour poser les marques au sol sur le relief) */
   heightAt: ((x: number, z: number) => number) | null = null;
+  /** hauteur où poser les pieds : le chemin est creusé dans l'herbe */
+  private floor(x: number, z: number) { return this.heightAt ? this.heightAt(x, z) : 0; }
   /** bouches des galeries d'entrée : un ennemi encore dans la galerie (sous la colline) n'est pas dessiné */
   tunnels: { x: number; z: number; ox: number; oz: number }[] = [];
   /** porte du château : les monstres qui la franchissent disparaissent à l'intérieur (et le château réagit) */
@@ -479,10 +481,11 @@ export class Entities {
       const burrowed = (flags & EF_BURROWED) !== 0;
       const stunned = (flags & EF_STUNNED) !== 0;
       const fighting = (flags & EF_FIGHTING) !== 0;
-      let y = f.eY[i];
+      const g = def.flying ? 0 : this.floor(f.eX[i], f.eZ[i]);
+      let y = f.eY[i] + g;
       // volants : petit rebond du corps au rythme des battements
       if (def.flying) y += Math.sin(time * 7 + id * 1.37 * 3.1) * 0.06 * def.size;
-      if (burrowed) y = -0.55 * def.size;
+      if (burrowed) y = g - 0.55 * def.size;
       const flash = Math.max(0, 1 - (time - this.hitTime[id]) / 0.12) * 0.7;
       // cadence des pas = vitesse réellement parcourue (ralentis, arrêts, reprises sans à-coup)
       const v = this.eGround.measure(id, f.eX[i], f.eZ[i], dt, this.frameNo, def.speed * 3);
@@ -618,6 +621,7 @@ export class Entities {
         if (kind === 7) scale = 1.1;
       }
       if (!this.inView(f.uX[i], 0.8, f.uZ[i], 3.5)) continue;
+      const g = this.floor(f.uX[i], f.uZ[i]);
       if (kind === 7) {
         // tourelle : surgit du sol, la tête pivote vers sa cible et recule à chaque tir
         const age = (time - this.uBorn[id]) / 0.35;
@@ -625,12 +629,12 @@ export class Entities {
         // tête d'un seul bloc posée sur son pivot : seul le canon qui tire recule (les deux tirent à tour de rôle)
         const ft = time - this.uFireTime[id];
         const recoil = ft < 0.45 ? Math.max(0.001, ft / 0.45) : 0;
-        const b = this.turretBase.push(f.uX[i], 0, f.uZ[i], 0, s, id, 0, flash, 0);
+        const b = this.turretBase.push(f.uX[i], g, f.uZ[i], 0, s, id, 0, flash, 0);
         this.turretBase.setTeam(b, team);
-        const h = this.turretHead.push(f.uX[i], 0, f.uZ[i], this.uYaw[id], s, id, 0, flash, 0);
+        const h = this.turretHead.push(f.uX[i], g, f.uZ[i], this.uYaw[id], s, id, 0, flash, 0);
         this.turretHead.setTeam(h, team);
         if (recoil) this.turretHead.setPose(h, recoil, this.uBarrel[id], 0, 0);
-        if (f.uHp[i] < 0.999) this.hpBar(f.uX[i], 1.45, f.uZ[i], f.uHp[i], 0.7);
+        if (f.uHp[i] < 0.999) this.hpBar(f.uX[i], g + 1.45, f.uZ[i], f.uHp[i], 0.7);
         continue;
       }
       const mode = (fighting ? 1 : 0) + style * 2;
@@ -657,14 +661,14 @@ export class Entities {
       }
       for (const p of weapon ? [pool, weapon] : [pool]) {
         if (self && p === pool) continue;
-        const j = p.push(f.uX[i], hop, f.uZ[i], this.uYaw[id] + yawX, scale, id * 0.71, this.uPhase[id], flash, mode);
+        const j = p.push(f.uX[i], g + hop, f.uZ[i], this.uYaw[id] + yawX, scale, id * 0.71, this.uPhase[id], flash, mode);
         p.setTeam(j, team);
         if (skin) p.setSkin(j, skin);
         p.setPose(j, cast, uhit, this.uRoll[id], life);
         if (flags & UF_SHIELD) p.setTint(j, 1, 0.95, 0.6, 0.3);
         else if (flags & UF_BUFF) p.setTint(j, 1, 0.7, 0.3, 0.2);
       }
-      if (!self && (kind === HERO_UNIT || f.uHp[i] < 0.999)) this.hpBar(f.uX[i], 1.75 * scale, f.uZ[i], f.uHp[i], kind === HERO_UNIT ? 1.1 : 0.7);
+      if (!self && (kind === HERO_UNIT || f.uHp[i] < 0.999)) this.hpBar(f.uX[i], g + 1.75 * scale, f.uZ[i], f.uHp[i], kind === HERO_UNIT ? 1.1 : 0.7);
     }
     // ------------------------------------------------ corps (animation de mort)
     let w = 0;
@@ -674,7 +678,7 @@ export class Entities {
       this.corpses[w++] = c;
       if (!this.inView(c.x, c.y + 0.6, c.z, c.s * 1.6 + 2)) continue;
       // les volants tombent au sol avant de basculer
-      const y = c.y > 0.05 ? c.y * Math.max(0, 1 - (p / 0.4) ** 2) : 0;
+      const y = this.floor(c.x, c.z) + (c.y > 0.05 ? c.y * Math.max(0, 1 - (p / 0.4) ** 2) : 0);
       for (const pool of c.weapon ? [c.pool, c.weapon] : [c.pool]) {
         const j = pool.push(c.x, y, c.z, c.yaw, c.s, 0, 0, p < 0.08 ? 0.6 : 0, (c.style ?? 0) * 2);
         pool.setTeam(j, c.team);

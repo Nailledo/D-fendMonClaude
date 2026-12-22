@@ -6,26 +6,7 @@ import { K, geoFor, model } from '../art/models';
 import { slotGeometry } from '../art/towers';
 import { settings } from '../settings';
 import { InstPool, staticInstances } from './InstPool';
-import { liquidMaterial, terrainMaterial, worldMaterial } from './materials';
-
-function hash(x: number, z: number) {
-  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-function noise(x: number, z: number) {
-  const ix = Math.floor(x), iz = Math.floor(z);
-  const fx = x - ix, fz = z - iz;
-  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
-  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-function smooth(a: number, b: number, x: number) {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
-const _c = new THREE.Color();
-const _c2 = new THREE.Color();
+import { Ground, WATER_Y, liquidMaterial, noise, poolGeometry, smooth, terrainMaterial } from './terrain';
 
 export interface WorldInfo {
   group: THREE.Group;
@@ -63,7 +44,6 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   const def = map.def;
   const theme = THEMES[def.biome];
   const group = new THREE.Group();
-  const mat = worldMaterial();
   const rng = new Rng(def.id.length * 7717 + 3);
   const paths = map.paths;
   const pools = def.pools ?? [];
@@ -90,127 +70,67 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
     const a = ox * castleAt.dx + oz * castleAt.dz, c = Math.abs(ox * -castleAt.dz + oz * castleAt.dx);
     return (1 - smooth(10.4, 13, c)) * smooth(-4.5, -1.8, a) * (1 - smooth(11.8, 14.5, a));
   };
-  /** distance au chemin visible (sans le tronçon souterrain, en amont de chaque entrée) */
-  const distPathSq = (x: number, z: number, step: number) => {
-    let best = Infinity;
-    paths.forEach((p, k) => {
-      for (let i = Math.max(0, entries[k].i - 1); i < p.count; i += step) {
-        const d = (p.xs[i] - x) ** 2 + (p.zs[i] - z) ** 2;
-        if (d < best) best = d;
-      }
-    });
-    return best;
-  };
-  const distPath = (x: number, z: number) => Math.sqrt(distPathSq(x, z, 2));
   /** colline au-dessus de la galerie : plate devant la bouche, elle se relève derrière et sur les côtés */
   const mound = (x: number, z: number) => {
     let h = 0;
     for (const e of entries) {
       const dx = x - e.x, dz = z - e.z;
       const a = dx * e.ox + dz * e.oz, c = Math.abs(dx * -e.oz + dz * e.ox);
-      if (a < -3 || a > 22 || c > 12) continue;
+      if (a < -3 || a > 22 || c > 14) continue;
       // au-dessus de la galerie (|c| < 2.7), la colline ne commence qu'après le fond de la galerie
       const side = smooth(2.7, 3.9, c);
-      const s0 = 3.4 + (-0.4 - 3.4) * side;
+      const s0 = 3.2 + (-0.7 - 3.2) * side;
       const w = 4.2 + Math.max(0, a) * 0.35;
       const top = (e.z > 0 ? 2.6 : 3.4) + (noise(x * 0.4, z * 0.4) - 0.5) * 0.8;
-      h = Math.max(h, top * smooth(s0, s0 + 1.0 + side * 0.6, a) * (1 - smooth(w, w + 4, c)) * (1 - smooth(14, 22, a)));
+      h = Math.max(h, top * smooth(s0, s0 + 1.4 + side * 1.6, a) * (1 - smooth(w, w + 5, c)) * (1 - smooth(14, 22, a)));
     }
     return h;
   };
-  const distPool = (x: number, z: number) => {
-    let best = Infinity;
-    for (const [px, pz, r] of pools) best = Math.min(best, Math.sqrt((x - px) ** 2 + (z - pz) ** 2) - r);
-    return best;
-  };
-
   // ------------------------------------------------ terrain
-  const W = 112, H = 84, SX = 112, SZ = 84;
-  const plane = new THREE.PlaneGeometry(W, H, SX, SZ);
-  plane.rotateX(-Math.PI / 2);
-  const pos = plane.attributes.position as THREE.BufferAttribute;
-  const heights = new Float32Array(pos.count);
-  const dists = new Float32Array(pos.count);
-  const distSlot = (x: number, z: number) => {
-    let best = Infinity;
-    for (const s of map.slots) best = Math.min(best, (x - s.x) ** 2 + (z - s.z) ** 2);
-    return Math.sqrt(best);
-  };
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const dp = distPath(x, z);
-    dists[i] = dp;
+  const W = 112, H = 84;
+  const visible = paths.map((p, k) => ({ xs: p.xs, zs: p.zs, from: Math.max(0, entries[k].i - 1), count: p.count }));
+  const relief = (x: number, z: number, dp: number, ds: number) => {
     const outside = Math.max(Math.abs(x) - def.hw, Math.abs(z) - def.hh, 0);
-    // collines extérieures : deux octaves de bruit, crêtes arrondies
-    const n1 = noise(x * 0.11, z * 0.11), n2 = noise(x * 0.27 + 7, z * 0.27 + 3);
-    let h = smooth(0, 11, outside) * (3 + n1 * 4.5 + (n2 - 0.5) * 1.6);
+    // collines extérieures : grandes bosses rondes
+    let h = outside > 0 ? smooth(0, 11, outside) * (3 + noise(x * 0.11, z * 0.11) * 4.5 + (noise(x * 0.24 + 7, z * 0.24 + 3) - 0.5) * 1.5) : 0;
     // ondulations douces de la plaine jouable
-    h += (noise(x * 0.3, z * 0.3) - 0.5) * 0.3 + (noise(x * 0.9 + 2, z * 0.9) - 0.5) * 0.08;
-    h *= smooth(PATH_HALF_WIDTH + 0.3, PATH_HALF_WIDTH + 4, dp);
-    h *= 0.35 + 0.65 * smooth(1.6, 3.2, distSlot(x, z));
-    const dpool = distPool(x, z);
-    if (dpool < 1.2) h = Math.min(h, -0.55 * smooth(1.2, -0.6, dpool));
+    h += (noise(x * 0.3, z * 0.3) - 0.5) * 0.3;
+    h *= smooth(PATH_HALF_WIDTH + 0.4, PATH_HALF_WIDTH + 4, dp);
+    h *= 0.35 + 0.65 * smooth(1.6, 3.2, ds);
     // plaine plus basse au sud (vers la caméra) pour ne pas masquer la vue
     if (z > def.hh && !opts.surround) h *= 0.45;
     const mh = mound(x, z);
     if (mh > 0.01) h = Math.max(h, mh);
-    const cf = castleFlat(x, z);
-    if (cf > 0) h *= 1 - cf;
+    h *= 1 - castleFlat(x, z);
     // sol de la galerie : le terrain ne dépasse pas sous la voûte
     for (const e of entries) {
       const dx = x - e.x, dz = z - e.z, a = dx * e.ox + dz * e.oz;
       if (a > -0.5 && a < 3.6 && Math.abs(dx * -e.oz + dz * e.ox) < 2.9) h = Math.min(h, -0.02);
     }
-    heights[i] = h;
-    pos.setY(i, h);
-  }
-  // carte de distances (chemin, mares) lue par le shader du sol : 3 texels par unité
-  const MW = W * 3, MH = H * 3;
-  const maskData = new Uint8Array(MW * MH * 4);
-  for (let j = 0; j < MH; j++) for (let i = 0; i < MW; i++) {
-    const x = -W / 2 + (i + 0.5) / 3, z = -H / 2 + (j + 0.5) / 3;
-    let d2 = Infinity;
-    d2 = distPathSq(x, z, 1);
-    const o = (j * MW + i) * 4;
-    maskData[o] = Math.round(Math.min(1, Math.sqrt(d2) / 6) * 255);
-    maskData[o + 1] = Math.round(Math.max(0, Math.min(1, (distPool(x, z) + 1.5) / 6)) * 255);
-    maskData[o + 3] = 255;
-  }
-  const mask = new THREE.DataTexture(maskData, MW, MH, THREE.RGBAFormat);
-  mask.magFilter = THREE.LinearFilter;
-  mask.minFilter = THREE.LinearFilter;
-  mask.needsUpdate = true;
-  // terrain lisse (sommets partagés) : la couleur vient du shader, plus de facettes en damier
-  plane.computeVertexNormals();
-  const terrain = new THREE.Mesh(plane, terrainMaterial(theme, mask, [-W / 2, -H / 2, W, H], PATH_HALF_WIDTH));
+    return h;
+  };
+  const carve = (x: number, z: number) => {
+    let k = 1 - castleFlat(x, z);
+    // le chemin remonte au niveau du sol devant chaque galerie
+    for (const e of entries) {
+      const dx = x - e.x, dz = z - e.z;
+      if (Math.abs(dx * -e.oz + dz * e.ox) < 4) k *= 1 - smooth(-2.2, -0.6, dx * e.ox + dz * e.oz);
+    }
+    return k;
+  };
+  const ground = new Ground({ w: W, h: H, half: PATH_HALF_WIDTH, paths: visible, pools, slots: map.slots, relief, carve, fine: settings.quality === 'ultra' ? 0.125 : 0.25 });
+  const heightAt = ground.heightAt;
+  const terrain = new THREE.Mesh(ground.mesh(), terrainMaterial(theme.fog, def.biome, ground));
   terrain.receiveShadow = true;
   group.add(terrain);
-  void mat; void dists;
 
   // ------------------------------------------------ eau / lave / vase
-  const liq = liquidMaterial(theme.liquid);
+  const liq = liquidMaterial(theme.liquid, ground);
   for (const [px, pz, r] of pools) {
-    // rive irrégulière : rayon modulé par du bruit, anneaux concentriques pour le dégradé
-    const seg = 112, rings = 6, R = r + 0.4;
-    const verts: number[] = [0, 0, 0], edges: number[] = [0], idx: number[] = [];
-    for (let k = 1; k <= rings; k++) for (let a = 0; a < seg; a++) {
-      const ang = (a / seg) * Math.PI * 2, f = k / rings;
-      const wob = 1 + (noise(px + Math.cos(ang) * 2.2, pz + Math.sin(ang) * 2.2) - 0.5) * 0.28 * f;
-      verts.push(Math.cos(ang) * R * f * wob, 0, Math.sin(ang) * R * f * wob);
-      edges.push(f);
-    }
-    for (let a = 0; a < seg; a++) idx.push(0, 1 + ((a + 1) % seg), 1 + a);
-    for (let k = 1; k < rings; k++) for (let a = 0; a < seg; a++) {
-      const i0 = 1 + (k - 1) * seg + a, i1 = 1 + (k - 1) * seg + ((a + 1) % seg);
-      const o0 = i0 + seg, o1 = i1 + seg;
-      idx.push(i0, i1, o1, i0, o1, o0);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    g.setAttribute('edge', new THREE.Float32BufferAttribute(edges, 1));
-    g.setIndex(idx);
-    const m = new THREE.Mesh(g, liq);
-    m.position.set(px, -0.12, pz);
+    const m = new THREE.Mesh(poolGeometry(r), liq);
+    m.position.set(px, WATER_Y, pz);
+    m.renderOrder = -1; // avant les cercles et traces au sol, qui passent par-dessus
+    m.receiveShadow = theme.liquid !== 'lave';
     group.add(m);
   }
   // ------------------------------------------------ décor
@@ -230,30 +150,26 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
     return list[0][0];
   };
   const tryPlace = (x: number, z: number, inner: boolean) => {
-    const dp = distPath(x, z);
-    if (dp < PATH_HALF_WIDTH + 0.9) return;
-    if (distPool(x, z) < 0.6) return;
+    // distance au bord de l'herbe (chemin et plages)
+    const edge = ground.grassAt(x, z);
+    if (edge < 0.85) return;
     for (const [ox, oz, r] of occupied) if ((x - ox) ** 2 + (z - oz) ** 2 < r * r) return;
     const name = pickWeighted(inner ? DECOR[def.biome].inner : DECOR[def.biome].outer);
     if (inner && SOLID.test(name)) return;
     // les grands éléments restent loin du chemin
-    if (/chene|sapin|saule|basalte|pic|arbre/.test(name) && dp < PATH_HALF_WIDTH + 2.2) return;
+    if (/chene|sapin|saule|basalte|pic|arbre/.test(name) && edge < 2.2) return;
     const variant = rng.int(0, 2);
     const key = name + '|' + variant;
-    const ix = Math.round((x + W / 2) / (W / SX)), iz = Math.round((z + H / 2) / (H / SZ));
-    const hy = heights[Math.max(0, Math.min(heights.length - 1, iz * (SX + 1) + ix))] ?? 0;
     const s = inner ? (DECOR_SIZE[name]?.[0] ?? 0.8) * rng.range(0.85, 1.2) : rng.range(0.8, 1.3);
     if (!items.has(key)) items.set(key, []);
-    items.get(key)!.push({ x, y: Math.max(hy, 0) - 0.05, z, yaw: rng.next() * Math.PI * 2, s });
+    items.get(key)!.push({ x, y: heightAt(x, z) - 0.05, z, yaw: rng.next() * Math.PI * 2, s });
     if (/chene|sapin|saule|basalte/.test(name)) occupied.push([x, z, 1.1 * s]);
   };
   // obstacles solides (rochers, troncs) : toujours dessinés, à l'endroit exact où la simulation les connaît
   for (const o of map.obstacles) {
     const key = o.name + '|' + rng.int(0, 2);
-    const ix = Math.round((o.x + W / 2) / (W / SX)), iz = Math.round((o.z + H / 2) / (H / SZ));
-    const hy = heights[Math.max(0, Math.min(heights.length - 1, iz * (SX + 1) + ix))] ?? 0;
     if (!items.has(key)) items.set(key, []);
-    items.get(key)!.push({ x: o.x, y: Math.max(hy, 0) - 0.05, z: o.z, yaw: rng.next() * Math.PI * 2, s: o.s });
+    items.get(key)!.push({ x: o.x, y: heightAt(o.x, o.z) - 0.05, z: o.z, yaw: rng.next() * Math.PI * 2, s: o.s });
     occupied.push([o.x, o.z, o.r + 0.4]);
   }
   const innerN = Math.round(def.hw * def.hh * 0.32 * dens);
@@ -275,25 +191,52 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
       const off = PATH_HALF_WIDTH + rng.range(0.35, 0.95);
       const x = p.xs[i] + p.nx[i] * side * off, z = p.zs[i] + p.nz[i] * side * off;
       if (!(Math.abs(x) < def.hw && Math.abs(z) < def.hh)) continue;
-      if (distPool(x, z) < 0.4) continue;
+      if (ground.grassAt(x, z) < 0.22) continue;
       let blocked = false;
       for (const [ox, oz, r] of occupied) if ((x - ox) ** 2 + (z - oz) ** 2 < (r - 0.6) ** 2) { blocked = true; break; }
       if (blocked) continue;
       const name = edgeSet[rng.int(0, edgeSet.length - 1)];
       const key = name + '|' + rng.int(0, 2);
       if (!items.has(key)) items.set(key, []);
-      items.get(key)!.push({ x, y: 0.02, z, yaw: rng.next() * Math.PI * 2, s: (DECOR_SIZE[name]?.[1] ?? 0.45) * rng.range(0.8, 1.2) });
+      items.get(key)!.push({ x, y: heightAt(x, z) - 0.01, z, yaw: rng.next() * Math.PI * 2, s: (DECOR_SIZE[name]?.[1] ?? 0.45) * rng.range(0.8, 1.2) });
+    }
+  }
+  // rives : galets, touffes de roseaux, nénuphars (rien n'y pousse si le biome n'a pas le modèle)
+  const add = (name: string, x: number, y: number, z: number, s: number) => {
+    const v = rng.int(0, 1), key = name + '|' + v;
+    if (!model(K.decor(def.biome, name, v)) && !model(K.decor(def.biome, name, 0))) return;
+    if (!items.has(key)) items.set(key, []);
+    items.get(key)!.push({ x, y, z, yaw: rng.next() * Math.PI * 2, s });
+  };
+  for (const [px, pz, r] of pools) {
+    /** point à la distance `d` de la rive (positive vers l'herbe) dans la direction a */
+    const rim = (a: number, d: number) => {
+      let R = r;
+      for (let k = 0; k < 4; k++) R -= ground.shoreAt(px + Math.cos(a) * R, pz + Math.sin(a) * R) - d;
+      return [px + Math.cos(a) * R, pz + Math.sin(a) * R] as const;
+    };
+    const free = (x: number, z: number) => occupied.every(([ox, oz, q]) => (x - ox) ** 2 + (z - oz) ** 2 > (q * 0.75) ** 2);
+    for (let i = 0, n = Math.round(r * 3.2); i < n; i++) {
+      const [x, z] = rim(((i + rng.next() * 0.9) / n) * Math.PI * 2, rng.range(0.02, 0.34));
+      if (rng.next() < 0.75 && free(x, z)) add('galets', x, heightAt(x, z) - 0.03, z, rng.range(0.6, 1.25));
+    }
+    const a0 = rng.next() * Math.PI * 2;
+    for (let c = 0; c < 3; c++) for (let i = 0; i < 3; i++) {
+      const [x, z] = rim(a0 + c * 2.1 + i * (0.75 / r), rng.range(-0.12, 0.22));
+      if (free(x, z)) add('roseaux', x, heightAt(x, z) - 0.02, z, rng.range(0.7, 1.05));
+    }
+    for (let i = 0, n = Math.round(r * 1.6); i < n; i++) {
+      const [x, z] = rim(a0 + 0.9 + ((i + rng.next() * 0.5) / n) * Math.PI * 2, -rng.range(0.55, 0.3 * r + 0.3));
+      add('nenuphar', x, WATER_Y + 0.015, z, rng.range(0.8, 1.25));
     }
   }
   // buissons au pied de la grotte : ils habillent la jonction entre le rocher et la colline
   if (model(K.spawn(def.biome)) && DECOR[def.biome].outer.some(([n]) => n === 'buisson')) for (const e of entries) for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
     const out = i * 1.05 - 0.9, off = side * rng.range(2.9, 3.5);
     const x = e.x + e.ox * out - e.oz * off, z = e.z + e.oz * out + e.ox * off;
-    const ix = Math.round((x + W / 2) / (W / SX)), iz = Math.round((z + H / 2) / (H / SZ));
-    const hy = heights[Math.max(0, Math.min(heights.length - 1, iz * (SX + 1) + ix))] ?? 0;
     const key = 'buisson|' + (i % 3);
     if (!items.has(key)) items.set(key, []);
-    items.get(key)!.push({ x, y: Math.max(hy, 0) - 0.12, z, yaw: rng.next() * Math.PI * 2, s: rng.range(0.95, 1.5) });
+    items.get(key)!.push({ x, y: heightAt(x, z) - 0.12, z, yaw: rng.next() * Math.PI * 2, s: rng.range(0.95, 1.5) });
   }
   for (const [key, list] of items) {
     const [name, v] = key.split('|');
@@ -313,20 +256,9 @@ export function buildWorld(map: RuntimeMap, opts: WorldOptions = {}): WorldInfo 
   spawnPool.end();
 
   // ------------------------------------------------ emplacements
-  const slotPool = new InstPool(model(K.slot(false))?.geo ?? slotGeometry(false), map.slots.length, group, false);
-  const lockedPool = new InstPool(model(K.slot(true))?.geo ?? slotGeometry(true), map.slots.length, group, false);
+  const slotPool = new InstPool((model(K.slot(false, def.biome)) ?? model(K.slot(false)))?.geo ?? slotGeometry(false), map.slots.length, group, false);
+  const lockedPool = new InstPool((model(K.slot(true, def.biome)) ?? model(K.slot(true)))?.geo ?? slotGeometry(true), map.slots.length, group, false);
   slotPool.mesh.receiveShadow = true;
 
-  const heightAt = (x: number, z: number) => {
-    const fx = Math.max(0, Math.min(SX - 1.001, (x + W / 2) / (W / SX))), fz = Math.max(0, Math.min(SZ - 1.001, (z + H / 2) / (H / SZ)));
-    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz;
-    const h = (i: number, j: number) => heights[j * (SX + 1) + i] ?? 0;
-    return (h(ix, iz) * (1 - u) + h(ix + 1, iz) * u) * (1 - v) + (h(ix, iz + 1) * (1 - u) + h(ix + 1, iz + 1) * u) * v;
-  };
-  const half = new Uint16Array(heights.length);
-  for (let i = 0; i < heights.length; i++) half[i] = THREE.DataUtils.toHalfFloat(heights[i]);
-  const tex = new THREE.DataTexture(half, SX + 1, SZ + 1, THREE.RedFormat, THREE.HalfFloatType);
-  tex.minFilter = tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return { group, theme, entries, exit, slotPool, lockedPool, heightAt, castle, ground: { tex, w: W, h: H, sx: SX, sz: SZ } };
+  return { group, theme, entries, exit, slotPool, lockedPool, heightAt, castle, ground: { tex: ground.relief, w: W, h: H, sx: ground.nx - 1, sz: ground.nz - 1 } };
 }

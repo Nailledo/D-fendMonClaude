@@ -50,7 +50,7 @@ export class Prologue {
   private px: number;
   private pz: number;
 
-  constructor(private r: Renderer, private fx: Fx, exit: { x: number; z: number }) {
+  constructor(private r: Renderer, private fx: Fx, exit: { x: number; z: number }, private heightAt: (x: number, z: number) => number) {
     r.scene.add(this.group);
     const l = Math.hypot(exit.x, exit.z) || 1;
     this.ix = -exit.x / l; this.iz = -exit.z / l;
@@ -195,7 +195,7 @@ export class Prologue {
       a.pool.begin();
       if (a.visible) {
         a.phase = stride(a.phase, a.speed, dt);
-        const j = a.pool.push(a.x, a.y, a.z, a.yaw, a.s, a.x * 1.7, a.phase, 0, a === k ? 2 : 0);
+        const j = a.pool.push(a.x, this.heightAt(a.x, a.z) + a.y, a.z, a.yaw, a.s, a.x * 1.7, a.phase, 0, a === k ? 2 : 0);
         a.pool.setTeam(j, a.team);
         const talking = speaker === who;
         // geste quand le personnage parle ; le roi s'agite quand on enlève sa fille, Ethan se débat

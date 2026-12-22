@@ -254,7 +254,7 @@ export class TitleScene {
     this.heroPhase = stride(this.heroPhase, this.heroMoving || fighting ? 9 : 0, dt);
     for (const p of this.heroWeapon ? [this.hero, this.heroWeapon] : [this.hero]) {
       p.begin();
-      const hj = p.push(hp.x, 0, hp.z, hp.yaw, 1.5, phase0, this.heroPhase, 0, mode);
+      const hj = p.push(hp.x, this.heightAt(hp.x, hp.z), hp.z, hp.yaw, 1.5, phase0, this.heroPhase, 0, mode);
       p.setTeam(hj, 0x3b82f6);
       p.setSkin(hj, skinMul(ui.skin));
       p.setPose(hj, 0, 0, 0, 1);
@@ -300,7 +300,7 @@ export class TitleScene {
       const life = f.dead >= 0 ? -Math.min(0.999, Math.max(0.001, (t - f.dead) / 0.9)) : Math.min(1, Math.max(0.001, (t - f.born) / 0.5));
       const flash = Math.max(0, 1 - (t - f.hit) / 0.1) * 0.35;
       f.ph = stride(f.ph, f.dead >= 0 || f.fighting ? 0 : (def.speed * 4.5) / Math.max(0.6, def.size), dt);
-      const j = p.push(f.x, 0, f.z, f.yaw, def.size, f.d * 3.1, f.ph, flash, f.fighting ? 1 : 0);
+      const j = p.push(f.x, this.heightAt(f.x, f.z), f.z, f.yaw, def.size, f.d * 3.1, f.ph, flash, f.fighting ? 1 : 0);
       p.setPose(j, 0, Math.max(0, 1 - (t - f.hit) / 0.22), 0, life);
     }
     for (const p of this.pools.values()) p.end();

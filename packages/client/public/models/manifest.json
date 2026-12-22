@@ -188,18 +188,21 @@
   },
   "decor:marais:arbremort:0": {
    "file": "decor-marais-arbremort-0.glb",
-   "height": 3,
-   "tris": 478
+   "height": 2.441,
+   "tris": 1900,
+   "blender": true
   },
   "decor:marais:rocher:0": {
    "file": "decor-marais-rocher-0.glb",
-   "height": 0.8,
-   "tris": 200
+   "height": 0.567,
+   "tris": 1000,
+   "blender": true
   },
   "decor:cendre:arbrecalcine:0": {
    "file": "decor-cendre-arbrecalcine-0.glb",
-   "height": 2.8,
-   "tris": 500
+   "height": 2.4,
+   "tris": 1798,
+   "blender": true
   },
   "hero:brom": {
    "file": "hero-brom.glb",
@@ -265,23 +268,27 @@
   },
   "decor:cendre:basalte:0": {
    "file": "decor-cendre-basalte-0.glb",
-   "height": 2.6,
-   "tris": 400
+   "height": 2.402,
+   "tris": 1500,
+   "blender": true
   },
   "decor:cendre:cristal:0": {
    "file": "decor-cendre-cristal-0.glb",
-   "height": 1.6,
-   "tris": 300
+   "height": 1.43,
+   "tris": 1300,
+   "blender": true
   },
   "decor:cendre:rocher:0": {
    "file": "decor-cendre-rocher-0.glb",
-   "height": 0.8,
-   "tris": 162
+   "height": 0.609,
+   "tris": 1248,
+   "blender": true
   },
   "decor:cendre:pic:0": {
    "file": "decor-cendre-pic-0.glb",
-   "height": 2.2,
-   "tris": 194
+   "height": 2.251,
+   "tris": 1498,
+   "blender": true
   },
   "gate:vallee": {
    "file": "gate-vallee.glb",
@@ -306,13 +313,15 @@
   },
   "spawn:marais": {
    "file": "spawn-marais.glb",
-   "height": 2.6,
-   "tris": 1500
+   "height": 3.953,
+   "tris": 14992,
+   "blender": true
   },
   "spawn:cendre": {
    "file": "spawn-cendre.glb",
-   "height": 2.6,
-   "tris": 1500
+   "height": 3.953,
+   "tris": 14992,
+   "blender": true
   },
   "tower:1-4": {
    "file": "tower-1-4.glb",
@@ -402,13 +411,15 @@
   },
   "decor:marais:roseaux:0": {
    "file": "decor-marais-roseaux-0.glb",
-   "height": 1.2,
-   "tris": 200
+   "height": 1.308,
+   "tris": 700,
+   "blender": true
   },
   "decor:marais:herbe:0": {
    "file": "decor-marais-herbe-0.glb",
-   "height": 0.45,
-   "tris": 58
+   "height": 0.495,
+   "tris": 560,
+   "blender": true
   },
   "enemy:loup": {
    "file": "enemy-loup.glb",
@@ -423,18 +434,21 @@
   },
   "decor:marais:saule:0": {
    "file": "decor-marais-saule-0.glb",
-   "height": 3.6,
-   "tris": 552
+   "height": 3.206,
+   "tris": 2298,
+   "blender": true
   },
   "decor:marais:champignon:0": {
    "file": "decor-marais-champignon-0.glb",
-   "height": 0.8,
-   "tris": 300
+   "height": 0.635,
+   "tris": 1296,
+   "blender": true
   },
   "decor:cendre:crane:0": {
    "file": "decor-cendre-crane-0.glb",
-   "height": 0.5,
-   "tris": 298
+   "height": 0.4,
+   "tris": 998,
+   "blender": true
   },
   "hero:ethan": {
    "file": "hero-ethan.glb",
@@ -586,6 +600,108 @@
    "file": "prop-torche.glb",
    "height": 1.652,
    "tris": 798,
+   "blender": true
+  },
+  "decor:marais:champignon:1": {
+   "file": "decor-marais-champignon-1.glb",
+   "height": 0.635,
+   "tris": 1296,
+   "blender": true
+  },
+  "decor:marais:champignon:2": {
+   "file": "decor-marais-champignon-2.glb",
+   "height": 0.635,
+   "tris": 1296,
+   "blender": true
+  },
+  "decor:cendre:cristal:1": {
+   "file": "decor-cendre-cristal-1.glb",
+   "height": 1.43,
+   "tris": 1300,
+   "blender": true
+  },
+  "decor:vallee:roseaux:0": {
+   "file": "decor-vallee-roseaux-0.glb",
+   "height": 1.308,
+   "tris": 700,
+   "blender": true
+  },
+  "decor:vallee:galets:0": {
+   "file": "decor-vallee-galets-0.glb",
+   "height": 0.184,
+   "tris": 380,
+   "blender": true
+  },
+  "decor:vallee:nenuphar:0": {
+   "file": "decor-vallee-nenuphar-0.glb",
+   "height": 0.252,
+   "tris": 846,
+   "blender": true
+  },
+  "decor:vallee:nenuphar:1": {
+   "file": "decor-vallee-nenuphar-1.glb",
+   "height": 0.038,
+   "tris": 340,
+   "blender": true
+  },
+  "decor:marais:galets:0": {
+   "file": "decor-marais-galets-0.glb",
+   "height": 0.184,
+   "tris": 380,
+   "blender": true
+  },
+  "decor:marais:nenuphar:0": {
+   "file": "decor-marais-nenuphar-0.glb",
+   "height": 0.252,
+   "tris": 846,
+   "blender": true
+  },
+  "decor:marais:nenuphar:1": {
+   "file": "decor-marais-nenuphar-1.glb",
+   "height": 0.038,
+   "tris": 340,
+   "blender": true
+  },
+  "decor:cendre:galets:0": {
+   "file": "decor-cendre-galets-0.glb",
+   "height": 0.184,
+   "tris": 380,
+   "blender": true
+  },
+  "castle:marais": {
+   "file": "castle-marais.glb",
+   "height": 13.644,
+   "tris": 52070,
+   "blender": true
+  },
+  "castle:marais:low": {
+   "file": "castle-marais-low.glb",
+   "height": 6.29,
+   "tris": 40176,
+   "blender": true
+  },
+  "castle:cendre": {
+   "file": "castle-cendre.glb",
+   "height": 13.644,
+   "tris": 52070,
+   "blender": true
+  },
+  "castle:cendre:low": {
+   "file": "castle-cendre-low.glb",
+   "height": 6.29,
+   "tris": 40176,
+   "blender": true
+  },
+  "slot:cendre:0": {
+   "file": "slot-cendre-0.glb",
+   "height": 0.235,
+   "tris": 2998,
+   "blender": true
+  },
+  "slot:cendre:1": {
+   "file": "slot-cendre-1.glb",
+   "height": 0.611,
+   "tris": 2994,
    "blender": true
   }
  }
